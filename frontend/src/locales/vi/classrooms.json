@@ -84,5 +84,33 @@
     "memberRemoved": "Đã xoá học viên khỏi lớp.",
     "contentUpdated": "Đã cập nhật học liệu lớp học.",
     "confirmDelete": "Xoá lớp học này? Học viên sẽ mất quyền truy cập học liệu riêng của lớp."
+  },
+  "dateTimePicker": {
+    "placeholder": "Chọn ngày và giờ",
+    "today": "Hôm nay",
+    "clear": "Xoá",
+    "done": "Xong",
+    "time": "Giờ",
+    "prevMonth": "Tháng trước",
+    "nextMonth": "Tháng sau",
+    "close": "Đóng",
+    "preset24h": "+24 giờ",
+    "preset7d": "+7 ngày",
+    "preset30d": "+30 ngày",
+    "monthNames": [
+      "Tháng 1,",
+      "Tháng 2,",
+      "Tháng 3,",
+      "Tháng 4,",
+      "Tháng 5,",
+      "Tháng 6,",
+      "Tháng 7,",
+      "Tháng 8,",
+      "Tháng 9,",
+      "Tháng 10,",
+      "Tháng 11,",
+      "Tháng 12,"
+    ],
+    "weekdays": ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
   }
 }

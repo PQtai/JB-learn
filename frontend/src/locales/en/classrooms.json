@@ -84,5 +84,33 @@
     "memberRemoved": "Student removed from classroom.",
     "contentUpdated": "Classroom materials updated.",
     "confirmDelete": "Delete this classroom? Students will lose access to its private materials."
+  },
+  "dateTimePicker": {
+    "placeholder": "Select date & time",
+    "today": "Today",
+    "clear": "Clear",
+    "done": "Done",
+    "time": "Time",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "close": "Close",
+    "preset24h": "+24 hours",
+    "preset7d": "+7 days",
+    "preset30d": "+30 days",
+    "monthNames": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "weekdays": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
   }
 }

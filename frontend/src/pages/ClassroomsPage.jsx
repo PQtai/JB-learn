@@ -11,6 +11,7 @@ import Input from '../components/ui/Input';
 import Textarea from '../components/ui/Textarea';
 import Checkbox from '../components/ui/Checkbox';
 import Dropdown from '../components/ui/Dropdown';
+import { DateTimePicker } from '../components/common';
 import { useAuth } from '../context/useAuth';
 import { useToast } from '../context/useToast';
 import {
@@ -147,7 +148,7 @@ export default function ClassroomsPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
-    return () => {
+  return () => {
       active = false;
     };
   }, [isGuest, user, t]);
@@ -197,6 +198,24 @@ export default function ClassroomsPage() {
       setSubmitting(false);
     }
   };
+
+  const datePickerLabels = {
+    placeholder: t('classrooms:dateTimePicker.placeholder'),
+    today: t('classrooms:dateTimePicker.today'),
+    clear: t('classrooms:dateTimePicker.clear'),
+    done: t('classrooms:dateTimePicker.done'),
+    time: t('classrooms:dateTimePicker.time'),
+    prevMonth: t('classrooms:dateTimePicker.prevMonth'),
+    nextMonth: t('classrooms:dateTimePicker.nextMonth'),
+    close: t('classrooms:dateTimePicker.close'),
+    monthNames: t('classrooms:dateTimePicker.monthNames', { returnObjects: true }),
+    weekdays: t('classrooms:dateTimePicker.weekdays', { returnObjects: true }),
+  };
+  const datePickerPresets = [
+    { label: t('classrooms:dateTimePicker.preset24h'), offsetHours: 24 },
+    { label: t('classrooms:dateTimePicker.preset7d'), offsetHours: 24 * 7 },
+    { label: t('classrooms:dateTimePicker.preset30d'), offsetHours: 24 * 30 },
+  ];
 
   const openMobileMenu = () => {
     window.dispatchEvent(new CustomEvent('jb:open-sidebar'));
@@ -459,13 +478,14 @@ export default function ClassroomsPage() {
             >
               {t('classrooms:fields.inviteExpiresAt')}
             </label>
-            <Input
+            <DateTimePicker
               id="cls-expires"
-              type="datetime-local"
               value={form.invite_expires_at}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, invite_expires_at: e.target.value }))
+              onChange={(val) =>
+                setForm((p) => ({ ...p, invite_expires_at: val }))
               }
+              labels={datePickerLabels}
+              presets={datePickerPresets}
             />
           </div>
 

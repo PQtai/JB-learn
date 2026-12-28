@@ -19,6 +19,7 @@ import Textarea from '../components/ui/Textarea';
 import Checkbox from '../components/ui/Checkbox';
 import Modal from '../components/ui/Modal';
 import ProgressBar from '../components/ui/ProgressBar';
+import { DateTimePicker } from '../components/common';
 import { useToast } from '../context/useToast';
 import { fetchCourses } from '../services/api';
 import { fetchShadowingVideos } from '../services/shadowingApi';
@@ -127,7 +128,7 @@ export default function ClassroomDetailPage() {
       .finally(() => {
         if (active) setLoading(false);
       });
-    return () => {
+  return () => {
       active = false;
     };
   }, [classroomId, applyClassroomData]);
@@ -328,7 +329,7 @@ export default function ClassroomDetailPage() {
       render: (row) => {
         const p = progressByUserId[row.user];
         if (!p) return <span className="text-xs text-slate-400">—</span>;
-        return (
+  return (
           <span className="text-sm tabular-nums text-slate-700">
             {p.reviewed_cards} / {p.total_cards}
           </span>
@@ -341,7 +342,7 @@ export default function ClassroomDetailPage() {
       render: (row) => {
         const p = progressByUserId[row.user];
         if (!p) return <span className="text-xs text-slate-400">—</span>;
-        return (
+  return (
           <div className="min-w-[100px] flex items-center gap-2">
             <ProgressBar value={p.completion_pct} className="flex-1" />
             <span className="text-xs tabular-nums text-slate-700 w-9 text-right">
@@ -358,7 +359,7 @@ export default function ClassroomDetailPage() {
       render: (row) => {
         const p = progressByUserId[row.user];
         if (!p) return <span className="text-xs text-slate-400">—</span>;
-        return (
+  return (
           <span className="text-sm tabular-nums text-slate-700">
             {p.videos_started} / {p.total_videos}
           </span>
@@ -370,7 +371,7 @@ export default function ClassroomDetailPage() {
       label: t('classrooms:table.lastActive'),
       render: (row) => {
         const p = progressByUserId[row.user];
-        return (
+  return (
           <span className="text-xs text-slate-600 tabular-nums">
             {p?.last_active_at
               ? formatDate(p.last_active_at)
@@ -409,8 +410,26 @@ export default function ClassroomDetailPage() {
     },
   ];
 
+  const datePickerLabels = {
+    placeholder: t('classrooms:dateTimePicker.placeholder'),
+    today: t('classrooms:dateTimePicker.today'),
+    clear: t('classrooms:dateTimePicker.clear'),
+    done: t('classrooms:dateTimePicker.done'),
+    time: t('classrooms:dateTimePicker.time'),
+    prevMonth: t('classrooms:dateTimePicker.prevMonth'),
+    nextMonth: t('classrooms:dateTimePicker.nextMonth'),
+    close: t('classrooms:dateTimePicker.close'),
+    monthNames: t('classrooms:dateTimePicker.monthNames', { returnObjects: true }),
+    weekdays: t('classrooms:dateTimePicker.weekdays', { returnObjects: true }),
+  };
+  const datePickerPresets = [
+    { label: t('classrooms:dateTimePicker.preset24h'), offsetHours: 24 },
+    { label: t('classrooms:dateTimePicker.preset7d'), offsetHours: 24 * 7 },
+    { label: t('classrooms:dateTimePicker.preset30d'), offsetHours: 24 * 30 },
+  ];
+
   if (loading) {
-    return (
+  return (
       <main className="w-full mx-auto px-3 sm:px-5 pt-3 pb-16 flex-1 flex flex-col gap-3.5 animate-pulse">
         <div className="h-8 w-56 bg-slate-200 rounded-control" />
         <div className="h-10 w-80 bg-slate-100 rounded-full" />
@@ -420,7 +439,7 @@ export default function ClassroomDetailPage() {
   }
 
   if (error || !classroom) {
-    return (
+  return (
       <main className="w-full mx-auto px-3 sm:px-5 pt-3 pb-16 flex-1 flex flex-col gap-3">
         <Card className="p-6 text-center space-y-3">
           <p className="text-sm text-red-600">{error}</p>
@@ -600,7 +619,7 @@ export default function ClassroomDetailPage() {
                 emptyState={<EmptyState title={t('classrooms:empty.noMembers')} />}
                 renderMobileRow={(row) => {
                   const p = progressByUserId[row.user];
-                  return (
+  return (
                     <div className="p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
@@ -780,16 +799,17 @@ export default function ClassroomDetailPage() {
                       >
                         {t('classrooms:fields.inviteExpiresAt')}
                       </label>
-                      <Input
+                      <DateTimePicker
                         id="edit-cls-exp"
-                        type="datetime-local"
                         value={settingsForm.invite_expires_at}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setSettingsForm((p) => ({
                             ...p,
-                            invite_expires_at: e.target.value,
+                            invite_expires_at: val,
                           }))
                         }
+                        labels={datePickerLabels}
+                        presets={datePickerPresets}
                       />
                     </div>
                   </div>
