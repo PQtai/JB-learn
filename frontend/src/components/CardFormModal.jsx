@@ -1,20 +1,29 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  XMarkIcon,
-  PlusIcon,
-  ChevronDownIcon,
-} from '@heroicons/react/24/outline';
+import { PlusIcon } from '@heroicons/react/24/outline';
+import Modal from './ui/Modal';
 import Button from './ui/Button';
 import Dropdown from './ui/Dropdown';
+import Textarea from './ui/Textarea';
 import Checkbox from './ui/Checkbox';
+import SegmentedTabs from './ui/SegmentedTabs';
+import CommonTable from './ui/CommonTable';
+import CardTypeSelector from './ui/CardTypeSelector';
+import CollapsibleSection from './ui/CollapsibleSection';
+import FlashcardPreview from './ui/FlashcardPreview';
 import {
-  getCardTypeOptions,
   JLPT_LEVELS,
   extractCardFields,
   splitInlineReading,
+  parseBulkCardsText,
+  BULK_DELIMITERS,
 } from '../constants/cards';
-import { createCourse } from '../services/api';
+import { createCourse, bulkCreateCards } from '../services/api';
+import {
+  readFormDraft,
+  clearFormDraft,
+  useFormDraft,
+} from '../hooks/useFormDraft';
 
 const BASE_INPUT_CLASS =
   'w-full min-h-10 px-3.5 py-2 rounded-control border text-slate-900 text-sm transition-colors duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1';
@@ -22,11 +31,20 @@ const VALID_INPUT_CLASS =
   'border-slate-200 bg-white hover:border-slate-300 focus:border-sky-700 focus-visible:outline-sky-700';
 const INVALID_INPUT_CLASS =
   'border-red-400 bg-red-50/40 focus:border-red-600 focus-visible:outline-red-600';
+const REQUIRED_MARK = (
+  <span className="text-red-600 ml-0.5" aria-hidden="true">
+    *
+  </span>
+);
+
+const BULK_LIMIT = 200;
+const CARD_FORM_ID = 'card-form-modal-form';
 
 export default function CardFormModal({
   isOpen,
   onClose,
   onSubmit,
+  onBulkSubmit,
   onCourseCreated,
   initialCard = null,
   defaultCourseId = '',
@@ -36,179 +54,301 @@ export default function CardFormModal({
   courses = [],
 }) {
   const { t } = useTranslation(['study', 'common']);
-  const isEditing = Boolean(initialCard && initialCard.id);
-
-  const initialMatchedCourse = useMemo(() => {
-    if (isEditing || !defaultCourseId) return null;
-    return (
-      courses.find((c) => String(c.id) === String(defaultCourseId)) || null
-    );
-  }, [isEditing, defaultCourseId, courses]);
-
-  const initialExtracted = useMemo(
-    () => extractCardFields(initialCard),
-    [initialCard]
+  const isEditing = Boolean(initialCard);
+  const resolvedDefaultCourseId = initialCard
+    ? initialCard.course
+      ? String(initialCard.course)
+      : ''
+    : defaultCourseId
+      ? String(defaultCourseId)
+      : '';
+  const initialMatchedCourse = courses.find(
+    (c) => String(c.id) === String(resolvedDefaultCourseId)
   );
+  const initialSourceCard = initialCard
+    ? { ...initialCard, ...(initialCard.source_values || {}) }
+    : null;
+  const initialExtracted = initialSourceCard
+    ? extractCardFields(initialSourceCard)
+    : null;
 
-  const [cardType, setCardType] = useState(
-    () =>
+  const baseValues = {
+    cardType:
       initialCard?.card_type ||
       initialMatchedCourse?.card_type ||
       defaultType ||
-      'grammar'
-  );
-  const [level, setLevel] = useState(
-    () =>
-      initialCard?.level || initialMatchedCourse?.level || defaultLevel || 'N3'
-  );
-  const [courseId, setCourseId] = useState(() =>
-    initialCard?.course
-      ? String(initialCard.course)
-      : defaultCourseId
-        ? String(defaultCourseId)
-        : ''
-  );
-  const [lesson, setLesson] = useState(
-    () => initialCard?.lesson || defaultLesson || t('study:cardForm.defaultLesson')
-  );
-  const [frontText, setFrontText] = useState(() => initialExtracted.cleanWord);
-  const [reading, setReading] = useState(() => initialExtracted.reading);
-  const [hanViet, setHanViet] = useState(() => initialExtracted.hanViet);
-  const [contentLang, setContentLang] = useState('vi');
-  const [meaning, setMeaning] = useState(
-    () => initialCard?.source_values?.meaning ?? initialCard?.meaning ?? ''
-  );
-  const [conjugation, setConjugation] = useState(
-    () =>
-      initialCard?.source_values?.conjugation ?? initialCard?.conjugation ?? ''
-  );
-  const [usageNotes, setUsageNotes] = useState(
-    () =>
-      initialCard?.source_values?.usage_notes ?? initialCard?.usage_notes ?? ''
-  );
-  const [examples, setExamples] = useState(
-    () => initialCard?.source_values?.examples ?? initialCard?.examples ?? ''
-  );
-  const [enMeaning, setEnMeaning] = useState(
-    () => initialCard?.translations?.en?.meaning || ''
-  );
-  const [enConjugation, setEnConjugation] = useState(
-    () => initialCard?.translations?.en?.conjugation || ''
-  );
-  const [enUsageNotes, setEnUsageNotes] = useState(
-    () => initialCard?.translations?.en?.usage_notes || ''
-  );
-  const [enExamples, setEnExamples] = useState(
-    () => initialCard?.translations?.en?.examples || ''
-  );
-  const [showOptionalBackFields, setShowOptionalBackFields] = useState(() =>
-    Boolean(
-      (initialCard?.source_values?.usage_notes ?? initialCard?.usage_notes) ||
-        (initialCard?.source_values?.examples ?? initialCard?.examples) ||
-        initialCard?.translations?.en?.usage_notes ||
-        initialCard?.translations?.en?.examples
-    )
-  );
-  const [isPublic, setIsPublic] = useState(() =>
-    initialCard
+      'vocabulary',
+    level:
+      initialCard?.level || initialMatchedCourse?.level || defaultLevel || 'N3',
+    courseId: resolvedDefaultCourseId,
+    lesson:
+      initialCard?.lesson || defaultLesson || t('study:cardForm.defaultLesson'),
+    isPublic: initialCard
       ? (initialCard.is_public ?? true)
       : initialMatchedCourse
         ? (initialMatchedCourse.is_public ?? true)
-        : true
+        : true,
+    frontText: initialExtracted?.cleanWord || '',
+    reading: initialExtracted?.reading || '',
+    meaning: initialCard?.source_values?.meaning ?? initialCard?.meaning ?? '',
+    usageNotes:
+      initialCard?.source_values?.usage_notes ?? initialCard?.usage_notes ?? '',
+    conjugation: initialExtracted?.hanVietOrConj || '',
+    examples:
+      initialCard?.source_values?.examples ?? initialCard?.examples ?? '',
+    meaningEn: initialCard?.translations?.en?.meaning || '',
+    conjugationEn: initialCard?.translations?.en?.conjugation || '',
+    usageNotesEn: initialCard?.translations?.en?.usage_notes || '',
+    examplesEn: initialCard?.translations?.en?.examples || '',
+    showAdvanced: Boolean(
+      initialCard &&
+        (initialExtracted?.reading ||
+          (initialCard?.source_values?.conjugation ?? initialCard?.conjugation) ||
+          (initialCard?.source_values?.examples ?? initialCard?.examples) ||
+          initialCard?.translations?.en?.meaning ||
+          initialCard?.translations?.en?.conjugation ||
+          initialCard?.translations?.en?.usage_notes ||
+          initialCard?.translations?.en?.examples)
+    ),
+  };
+
+  const draftKey = initialCard?.id
+    ? `jb_card_form_draft:edit:${initialCard.id}`
+    : 'jb_card_form_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const [inputMode, setInputMode] = useState(() =>
+    !isEditing && savedDraft?.inputMode === 'bulk' ? 'bulk' : 'single'
+  );
+  const [cardType, setCardType] = useState(
+    () => savedDraft?.cardType || baseValues.cardType
+  );
+  const [level, setLevel] = useState(
+    () => savedDraft?.level || baseValues.level
+  );
+  const [courseId, setCourseId] = useState(() =>
+    savedDraft?.courseId !== undefined ? savedDraft.courseId : baseValues.courseId
+  );
+  const [lesson, setLesson] = useState(() =>
+    savedDraft?.lesson !== undefined ? savedDraft.lesson : baseValues.lesson
+  );
+  const [isPublic, setIsPublic] = useState(() =>
+    typeof savedDraft?.isPublic === 'boolean'
+      ? savedDraft.isPublic
+      : baseValues.isPublic
+  );
+
+  // Single card content fields
+  const [frontText, setFrontText] = useState(() =>
+    savedDraft?.frontText !== undefined
+      ? savedDraft.frontText
+      : baseValues.frontText
+  );
+  const [reading, setReading] = useState(() =>
+    savedDraft?.reading !== undefined ? savedDraft.reading : baseValues.reading
+  );
+  const [meaning, setMeaning] = useState(() =>
+    savedDraft?.meaning !== undefined ? savedDraft.meaning : baseValues.meaning
+  );
+  const [usageNotes, setUsageNotes] = useState(() =>
+    savedDraft?.usageNotes !== undefined
+      ? savedDraft.usageNotes
+      : baseValues.usageNotes
+  );
+  const [conjugation, setConjugation] = useState(() =>
+    savedDraft?.conjugation !== undefined
+      ? savedDraft.conjugation
+      : baseValues.conjugation
+  );
+  const [examples, setExamples] = useState(() =>
+    savedDraft?.examples !== undefined
+      ? savedDraft.examples
+      : baseValues.examples
+  );
+
+  // Optional English translation fields
+  const [contentLang, setContentLang] = useState(
+    () => savedDraft?.contentLang || 'vi'
+  );
+  const [meaningEn, setMeaningEn] = useState(() =>
+    savedDraft?.meaningEn !== undefined
+      ? savedDraft.meaningEn
+      : baseValues.meaningEn
+  );
+  const [conjugationEn, setConjugationEn] = useState(() =>
+    savedDraft?.conjugationEn !== undefined
+      ? savedDraft.conjugationEn
+      : baseValues.conjugationEn
+  );
+  const [usageNotesEn, setUsageNotesEn] = useState(() =>
+    savedDraft?.usageNotesEn !== undefined
+      ? savedDraft.usageNotesEn
+      : baseValues.usageNotesEn
+  );
+  const [examplesEn, setExamplesEn] = useState(() =>
+    savedDraft?.examplesEn !== undefined
+      ? savedDraft.examplesEn
+      : baseValues.examplesEn
+  );
+
+  const [showAdvanced, setShowAdvanced] = useState(() =>
+    typeof savedDraft?.showAdvanced === 'boolean'
+      ? savedDraft.showAdvanced
+      : baseValues.showAdvanced
   );
   const [updateAllInCourse, setUpdateAllInCourse] = useState(false);
+  const [keepOpen, setKeepOpen] = useState(
+    () => Boolean(savedDraft?.keepOpen)
+  );
 
-  // Quick inline course creation state
+  // Bulk paste fields
+  const [delimiter, setDelimiter] = useState(
+    () => savedDraft?.delimiter || 'pipe'
+  );
+  const [bulkText, setBulkText] = useState(
+    () => savedDraft?.bulkText || ''
+  );
+
+  // Quick new course fields
   const [showNewCourseForm, setShowNewCourseForm] = useState(false);
   const [newCourseTitle, setNewCourseTitle] = useState('');
   const [newCourseError, setNewCourseError] = useState('');
   const [creatingCourse, setCreatingCourse] = useState(false);
 
-  // Submission & validation state
   const [submitting, setSubmitting] = useState(false);
-  const [hasCreatedCard, setHasCreatedCard] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
 
-  const errorSummaryRef = useRef(null);
-  const lessonInputRef = useRef(null);
   const frontInputRef = useRef(null);
   const meaningInputRef = useRef(null);
+  const lessonInputRef = useRef(null);
+  const bulkTextareaRef = useRef(null);
   const newCourseInputRef = useRef(null);
 
   const courseOptions = useMemo(
     () => [
       { value: '', label: t('study:cardForm.noCourse') },
-      ...courses.map((c) => ({
-        value: String(c.id),
-        label: c.level ? `${c.title} · ${c.level}` : c.title,
+      ...courses.map((course) => ({
+        value: String(course.id),
+        label: `${course.title} (${course.level})`,
       })),
     ],
     [courses, t]
   );
 
-  const handleSafeClose = () => {
-    if (submitting || creatingCourse) return;
-    onClose?.();
+  const levelTabs = useMemo(
+    () => JLPT_LEVELS.map((lvl) => ({ id: lvl, label: lvl })),
+    []
+  );
+
+  const bulkParsed = useMemo(
+    () => parseBulkCardsText(bulkText, delimiter),
+    [bulkText, delimiter]
+  );
+
+  const delimiterSymbol = BULK_DELIMITERS[delimiter] || '|';
+  const bulkPlaceholder = useMemo(
+    () =>
+      delimiter === 'tab'
+        ? '苦しい\tくるしい\tKhổ cực, khó khăn\n涙\tなみだ\tNước mắt'
+        : t('study:cardForm.bulkPlaceholder', { sep: delimiterSymbol }),
+    [delimiter, delimiterSymbol, t]
+  );
+
+  const previewColumns = useMemo(
+    () => [
+      {
+        key: 'frontText',
+        header: t('study:cardForm.previewFront'),
+        render: (row) => (
+          <span className="font-jp font-semibold text-slate-900">
+            {row.frontText || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'reading',
+        header: t('study:cardForm.previewReading'),
+        render: (row) => (
+          <span className="font-jp text-sky-700">{row.reading || '—'}</span>
+        ),
+      },
+      {
+        key: 'meaning',
+        header: t('study:cardForm.previewBack'),
+        render: (row) => (
+          <span className="text-slate-700 line-clamp-2">
+            {row.meaning || '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: t('study:cardForm.previewStatus'),
+        align: 'right',
+        render: (row) => (
+          <span
+            className={`text-xs font-medium ${
+              row.isValid ? 'text-slate-500' : 'text-red-600'
+            }`}
+          >
+            {row.isValid
+              ? t('study:cardForm.previewValid')
+              : t('study:cardForm.previewMissing')}
+          </span>
+        ),
+      },
+    ],
+    [t]
+  );
+
+  const isKanji = cardType === 'kanji';
+  const isGrammar = cardType === 'grammar';
+  const conjugationLabel = isKanji
+    ? t('study:cardForm.hanVietLabel')
+    : isGrammar
+      ? t('study:cardForm.grammarStructureLabel')
+      : t('study:cardForm.vocabConjugationLabel');
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (
-        e.defaultPrevented ||
-        document.querySelector('[data-dropdown-open="true"]')
-      ) {
-        return;
+  const handleFrontBlur = () => {
+    const split = splitInlineReading(frontText);
+    if (split.hasInlineReading && split.cleanWord) {
+      setFrontText(split.cleanWord);
+      if (split.reading && !reading.trim()) {
+        setReading(split.reading);
       }
-      if (e.key === 'Escape' && !submitting && !creatingCourse) {
-        onClose?.();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, submitting, creatingCourse, onClose]);
-
-  if (!isOpen) return null;
-
-  const focusField = (fieldKey) => {
-    if (fieldKey === 'meaning') {
-      setContentLang('vi');
-      requestAnimationFrame(() => {
-        meaningInputRef.current?.focus();
-      });
-      return;
     }
-    const refMap = {
-      lesson: lessonInputRef,
-      frontText: frontInputRef,
-      newCourseTitle: newCourseInputRef,
-    };
-    refMap[fieldKey]?.current?.focus();
   };
 
-  const handleCourseChange = (nextCourseId) => {
-    setCourseId(nextCourseId);
-    if (!isEditing && nextCourseId) {
-      const selected = courses.find(
-        (c) => String(c.id) === String(nextCourseId)
-      );
-      if (selected) {
-        if (selected.card_type) setCardType(selected.card_type);
-        if (selected.level) setLevel(selected.level);
-        if (typeof selected.is_public === 'boolean') {
-          setIsPublic(selected.is_public);
-        }
+  const handleToggleNewCourse = () => {
+    setShowNewCourseForm((prev) => {
+      const next = !prev;
+      if (next) {
+        setTimeout(() => newCourseInputRef.current?.focus(), 0);
+      } else {
+        setNewCourseTitle('');
+        setNewCourseError('');
       }
-    }
+      return next;
+    });
   };
 
-  const handleQuickCreateCourse = async () => {
+  const handleCreateCourse = async () => {
     if (!newCourseTitle.trim()) {
       setNewCourseError(t('study:cardForm.errors.newCourseNameRequired'));
       newCourseInputRef.current?.focus();
       return;
     }
+
     setNewCourseError('');
     setErrorMessage('');
     setCreatingCourse(true);
@@ -232,13 +372,10 @@ export default function CardFormModal({
     }
   };
 
-  const validateFields = () => {
+  const validateSingleFields = () => {
     const nextErrors = {};
     if (!lesson.trim()) {
       nextErrors.lesson = t('study:cardForm.errors.lessonRequired');
-    }
-    if (showNewCourseForm && newCourseTitle.trim()) {
-      nextErrors.newCourseTitle = t('study:cardForm.errors.unsavedNewCourse');
     }
     if (!frontText.trim()) {
       nextErrors.frontText = t('study:cardForm.errors.frontRequired');
@@ -246,40 +383,224 @@ export default function CardFormModal({
     if (!meaning.trim()) {
       nextErrors.meaning = t('study:cardForm.errors.meaningRequired');
     }
-    return nextErrors;
+    setFieldErrors(nextErrors);
+
+    if (nextErrors.lesson) {
+      lessonInputRef.current?.focus();
+    } else if (nextErrors.frontText) {
+      frontInputRef.current?.focus();
+    } else if (nextErrors.meaning) {
+      if (contentLang !== 'vi') setContentLang('vi');
+      setTimeout(() => meaningInputRef.current?.focus(), 0);
+    }
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const validateBulkFields = () => {
+    const nextErrors = {};
+    if (!lesson.trim()) {
+      nextErrors.lesson = t('study:cardForm.errors.lessonRequired');
+    }
+    if (bulkParsed.validRows.length === 0) {
+      nextErrors.bulkText = t('study:cardForm.errors.bulkEmpty');
+    } else if (bulkParsed.validRows.length > BULK_LIMIT) {
+      nextErrors.bulkText = t('study:cardForm.errors.bulkLimitExceeded', {
+        max: BULK_LIMIT,
+      });
+    }
+    setFieldErrors(nextErrors);
+
+    if (nextErrors.lesson) {
+      lessonInputRef.current?.focus();
+    } else if (nextErrors.bulkText) {
+      bulkTextareaRef.current?.focus();
+    }
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const resetSingleInputs = () => {
+    setFrontText('');
+    setReading('');
+    setMeaning('');
+    setConjugation('');
+    setUsageNotes('');
+    setExamples('');
+    setMeaningEn('');
+    setConjugationEn('');
+    setUsageNotesEn('');
+    setExamplesEn('');
+    setFieldErrors({});
+  };
+
+  const hasDraftToPersist = isEditing
+    ? cardType !== baseValues.cardType ||
+      level !== baseValues.level ||
+      courseId !== baseValues.courseId ||
+      lesson !== baseValues.lesson ||
+      isPublic !== baseValues.isPublic ||
+      frontText !== baseValues.frontText ||
+      reading !== baseValues.reading ||
+      meaning !== baseValues.meaning ||
+      usageNotes !== baseValues.usageNotes ||
+      conjugation !== baseValues.conjugation ||
+      examples !== baseValues.examples ||
+      meaningEn !== baseValues.meaningEn ||
+      conjugationEn !== baseValues.conjugationEn ||
+      usageNotesEn !== baseValues.usageNotesEn ||
+      examplesEn !== baseValues.examplesEn
+    : Boolean(
+        frontText.trim() ||
+          reading.trim() ||
+          meaning.trim() ||
+          usageNotes.trim() ||
+          conjugation.trim() ||
+          examples.trim() ||
+          meaningEn.trim() ||
+          conjugationEn.trim() ||
+          usageNotesEn.trim() ||
+          examplesEn.trim() ||
+          bulkText.trim()
+      );
+
+  const draftPayload = useMemo(
+    () => ({
+      inputMode,
+      cardType,
+      level,
+      courseId,
+      lesson,
+      isPublic,
+      frontText,
+      reading,
+      meaning,
+      usageNotes,
+      conjugation,
+      examples,
+      contentLang,
+      meaningEn,
+      conjugationEn,
+      usageNotesEn,
+      examplesEn,
+      showAdvanced,
+      keepOpen,
+      delimiter,
+      bulkText,
+    }),
+    [
+      inputMode,
+      cardType,
+      level,
+      courseId,
+      lesson,
+      isPublic,
+      frontText,
+      reading,
+      meaning,
+      usageNotes,
+      conjugation,
+      examples,
+      contentLang,
+      meaningEn,
+      conjugationEn,
+      usageNotesEn,
+      examplesEn,
+      showAdvanced,
+      keepOpen,
+      delimiter,
+      bulkText,
+    ]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftPayload,
+    enabled: isOpen,
+    shouldPersist: hasDraftToPersist,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setCardType(baseValues.cardType);
+    setLevel(baseValues.level);
+    setCourseId(baseValues.courseId);
+    setLesson(baseValues.lesson);
+    setIsPublic(baseValues.isPublic);
+    setFrontText(baseValues.frontText);
+    setReading(baseValues.reading);
+    setMeaning(baseValues.meaning);
+    setUsageNotes(baseValues.usageNotes);
+    setConjugation(baseValues.conjugation);
+    setExamples(baseValues.examples);
+    setContentLang('vi');
+    setMeaningEn(baseValues.meaningEn);
+    setConjugationEn(baseValues.conjugationEn);
+    setUsageNotesEn(baseValues.usageNotesEn);
+    setExamplesEn(baseValues.examplesEn);
+    setShowAdvanced(baseValues.showAdvanced);
+    setBulkText('');
+    setFieldErrors({});
+    setErrorMessage('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
 
-    const nextErrors = validateFields();
-    const errorKeys = Object.keys(nextErrors);
-    setFieldErrors(nextErrors);
-    if (nextErrors.newCourseTitle) {
-      setNewCourseError(nextErrors.newCourseTitle);
-    }
-
-    if (errorKeys.length > 0) {
-      requestAnimationFrame(() => {
-        if (errorKeys.length > 1) {
-          errorSummaryRef.current?.focus();
-        } else {
-          focusField(errorKeys[0]);
-        }
-      });
+    if (showNewCourseForm) {
+      setNewCourseError(t('study:cardForm.errors.unsavedNewCourse'));
+      newCourseInputRef.current?.focus();
       return;
     }
 
+    if (!isEditing && inputMode === 'bulk') {
+      if (!validateBulkFields()) return;
+      const cardsPayload = bulkParsed.validRows.map((row) => ({
+        card_type: cardType,
+        level,
+        course: courseId ? Number(courseId) : null,
+        lesson: lesson.trim(),
+        front_text: row.frontText,
+        meaning: row.meaning,
+        conjugation: row.reading,
+        usage_notes: row.usageNotes,
+        examples: '',
+        extra_data: row.reading ? { reading: row.reading } : {},
+        translations: {},
+        is_public: Boolean(isPublic),
+      }));
+
+      setSubmitting(true);
+      try {
+        if (onBulkSubmit) {
+          await onBulkSubmit(cardsPayload);
+        } else {
+          await bulkCreateCards(cardsPayload);
+        }
+        clearFormDraft(draftKey);
+        if (keepOpen) {
+          setBulkText('');
+          setFieldErrors({});
+          setTimeout(() => bulkTextareaRef.current?.focus(), 0);
+        } else {
+          onClose?.();
+        }
+      } catch (err) {
+        setErrorMessage(err.message || t('study:cardForm.errors.saveFailed'));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (!validateSingleFields()) return;
+
     let finalFront = frontText.trim();
     let finalReading = reading.trim();
-    const finalHanViet = hanViet.trim();
-
-    if (cardType !== 'grammar') {
+    if (finalFront) {
       const split = splitInlineReading(finalFront);
-      if (split.hasInlineReading) {
+      if (split.hasInlineReading && split.cleanWord) {
         finalFront = split.cleanWord;
-        if (!finalReading) {
+        if (!finalReading && split.reading) {
           finalReading = split.reading;
         }
       }
@@ -289,40 +610,49 @@ export default function CardFormModal({
       initialCard?.extra_data && typeof initialCard.extra_data === 'object'
         ? { ...initialCard.extra_data }
         : {};
-    if (cardType !== 'grammar') {
-      if (finalReading) {
-        existingExtra.reading = finalReading;
-      } else {
-        delete existingExtra.reading;
-      }
+    if (finalReading) {
+      existingExtra.reading = finalReading;
+    } else {
+      delete existingExtra.reading;
     }
-    if (cardType === 'kanji') {
-      if (finalHanViet) {
-        existingExtra.han_viet = finalHanViet;
+
+    let finalConjugation = conjugation.trim();
+    if (isKanji) {
+      if (finalConjugation) {
+        existingExtra.han_viet = finalConjugation;
       } else {
         delete existingExtra.han_viet;
       }
+      if (
+        finalReading &&
+        finalConjugation &&
+        !finalConjugation.includes(finalReading)
+      ) {
+        finalConjugation = `${finalReading} • ${finalConjugation}`;
+      } else {
+        finalConjugation = finalConjugation || finalReading;
+      }
+    } else {
+      delete existingExtra.han_viet;
     }
-
-    const finalConjugation =
-      cardType === 'kanji'
-        ? [finalReading, finalHanViet].filter(Boolean).join(' • ')
-        : conjugation.trim();
 
     const existingTranslations =
       initialCard?.translations && typeof initialCard.translations === 'object'
         ? initialCard.translations
         : {};
-    const enFields = {
-      meaning: enMeaning.trim(),
-      conjugation: cardType === 'grammar' ? enConjugation.trim() : '',
-      usage_notes: enUsageNotes.trim(),
-      examples: enExamples.trim(),
+    const nextEn = {
+      ...(existingTranslations.en || {}),
+      meaning: meaningEn.trim(),
+      conjugation: conjugationEn.trim(),
+      usage_notes: usageNotesEn.trim(),
+      examples: examplesEn.trim(),
     };
-    const hasEnContent = Object.values(enFields).some(Boolean);
+    const cleanedEn = Object.fromEntries(
+      Object.entries(nextEn).filter(([, value]) => Boolean(value))
+    );
     const nextTranslations = { ...existingTranslations };
-    if (hasEnContent) {
-      nextTranslations.en = enFields;
+    if (Object.keys(cleanedEn).length > 0) {
+      nextTranslations.en = cleanedEn;
     } else {
       delete nextTranslations.en;
     }
@@ -346,27 +676,12 @@ export default function CardFormModal({
     setSubmitting(true);
     try {
       await onSubmit(payload, initialCard?.id);
-      if (isEditing) {
+      clearFormDraft(draftKey);
+      if (isEditing || !keepOpen) {
         onClose?.();
       } else {
-        setHasCreatedCard(true);
-        setFrontText('');
-        setReading('');
-        setHanViet('');
-        setContentLang('vi');
-        setMeaning('');
-        setConjugation('');
-        setUsageNotes('');
-        setExamples('');
-        setEnMeaning('');
-        setEnConjugation('');
-        setEnUsageNotes('');
-        setEnExamples('');
-        setFieldErrors({});
-        setErrorMessage('');
-        requestAnimationFrame(() => {
-          frontInputRef.current?.focus();
-        });
+        resetSingleInputs();
+        setTimeout(() => frontInputRef.current?.focus(), 0);
       }
     } catch (err) {
       setErrorMessage(err.message || t('study:cardForm.errors.saveFailed'));
@@ -375,266 +690,245 @@ export default function CardFormModal({
     }
   };
 
-  const handleFrontBlur = () => {
-    if (cardType === 'grammar' || !frontText) return;
-    const split = splitInlineReading(frontText);
-    if (split.hasInlineReading && split.cleanWord) {
-      setFrontText(split.cleanWord);
-      if (!reading.trim() && split.reading) {
-        setReading(split.reading);
+  const previewCard = useMemo(() => {
+    const trimmedFront = frontText.trim();
+    const split = splitInlineReading(trimmedFront);
+    const resolvedFront =
+      split.hasInlineReading && split.cleanWord ? split.cleanWord : trimmedFront;
+    const resolvedReading =
+      reading.trim() || (split.hasInlineReading ? split.reading : '');
+    const trimmedConj = conjugation.trim();
+
+    let resolvedConj = trimmedConj;
+    if (cardType === 'kanji') {
+      if (resolvedReading && trimmedConj && !trimmedConj.includes(resolvedReading)) {
+        resolvedConj = `${resolvedReading} • ${trimmedConj}`;
+      } else {
+        resolvedConj = trimmedConj || resolvedReading;
       }
     }
-  };
 
-  const errorEntries = Object.entries(fieldErrors).filter(([, msg]) =>
-    Boolean(msg)
+    return {
+      card_type: cardType,
+      level,
+      lesson: lesson.trim(),
+      is_public: Boolean(isPublic),
+      front_text: resolvedFront,
+      meaning: meaning.trim(),
+      conjugation: resolvedConj,
+      usage_notes: usageNotes.trim(),
+      examples: examples.trim(),
+      extra_data: {
+        ...(resolvedReading ? { reading: resolvedReading } : {}),
+        ...(cardType === 'kanji' && trimmedConj ? { han_viet: trimmedConj } : {}),
+      },
+    };
+  }, [
+    cardType,
+    level,
+    lesson,
+    isPublic,
+    frontText,
+    reading,
+    meaning,
+    conjugation,
+    usageNotes,
+    examples,
+  ]);
+
+  const errorEntries = Object.values(fieldErrors);
+  const isBulkMode = !isEditing && inputMode === 'bulk';
+  const hasAdvancedValues = Boolean(
+    reading.trim() ||
+      conjugation.trim() ||
+      examples.trim() ||
+      meaningEn.trim() ||
+      conjugationEn.trim() ||
+      usageNotesEn.trim() ||
+      examplesEn.trim()
   );
 
   return (
-    <div
-      className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4 animate-backdrop-in"
-      onClick={handleSafeClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="card-form-modal-title"
-    >
-      <div
-        className="bg-white border border-slate-200 rounded-surface shadow-sm max-w-2xl w-full max-h-[90vh] flex flex-col animate-popup-in"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-b border-slate-200 rounded-t-surface flex items-center justify-between">
-          <h2
-            id="card-form-modal-title"
-            className="text-sm sm:text-base font-semibold text-slate-900"
-          >
-            {isEditing
-              ? t('study:cardForm.editTitle')
-              : t('study:cardForm.createTitle')}
-          </h2>
-          <Button
-            variant="secondary"
-            size="icon"
-            onClick={handleSafeClose}
-            aria-label={t('study:cardForm.closeAria')}
-          >
-            <XMarkIcon className="w-5 h-5" aria-hidden="true" />
-          </Button>
-        </div>
-
-        <form
-          noValidate
-          onSubmit={handleSubmit}
-          className="p-4 sm:p-6 overflow-y-auto flex flex-col gap-4"
-        >
-          {errorMessage && (
-            <div
-              className="bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm rounded-control p-3"
-              role="alert"
-            >
-              {errorMessage}
-            </div>
-          )}
-
-          {errorEntries.length > 1 && (
-            <div
-              ref={errorSummaryRef}
-              tabIndex={-1}
-              role="alert"
-              aria-labelledby="card-form-error-summary-title"
-              className="bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm rounded-control p-3 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-red-600"
-            >
-              <p
-                id="card-form-error-summary-title"
-                className="font-semibold mb-1"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      maxWidthClass="max-w-3xl"
+      titleId="card-form-modal-title"
+      title={
+        isEditing
+          ? t('study:cardForm.editTitle')
+          : t('study:cardForm.createTitle')
+      }
+      closeAriaLabel={t('study:cardForm.closeAria')}
+      headerActions={
+        !isEditing && (
+          <SegmentedTabs
+            size="sm"
+            ariaLabel={t('study:cardForm.modeAria')}
+            activeTab={inputMode}
+            onChange={(mode) => {
+              setInputMode(mode);
+              setFieldErrors({});
+              setErrorMessage('');
+            }}
+            tabs={[
+              { id: 'single', label: t('study:cardForm.singleMode') },
+              { id: 'bulk', label: t('study:cardForm.bulkMode') },
+            ]}
+          />
+        )
+      }
+      footer={
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            {!isEditing && (
+              <Checkbox
+                checked={keepOpen}
+                onChange={(e) => setKeepOpen(e.target.checked)}
+                label={t('study:cardForm.keepOpen')}
+              />
+            )}
+            {hasDraftToPersist && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleDiscardDraft}
+                disabled={submitting}
+                className="text-slate-600"
               >
-                {t('study:cardForm.requiredSummary')}
-              </p>
-              <ul className="list-disc list-inside flex flex-col gap-0.5">
-                {errorEntries.map(([key, msg]) => (
-                  <li key={key}>
-                    <button
-                      type="button"
-                      onClick={() => focusField(key)}
-                      className="underline hover:text-red-900 text-left cursor-pointer"
-                    >
-                      {msg}
-                    </button>
-                  </li>
+                {t('study:cardForm.discardDraft')}
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5 ml-auto">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onClose}
+              disabled={submitting}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              form={CARD_FORM_ID}
+              variant="primary"
+              size="sm"
+              disabled={
+                submitting || (isBulkMode && bulkParsed.validRows.length === 0)
+              }
+            >
+              {!isEditing && (
+                <PlusIcon className="w-4 h-4" aria-hidden="true" />
+              )}
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('study:cardForm.saveChangesButton')
+                  : isBulkMode
+                    ? t('study:cardForm.importCardsButton', {
+                        count: bulkParsed.validRows.length,
+                      })
+                    : t('study:cardForm.createCardButton')}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <form id={CARD_FORM_ID} onSubmit={handleSubmit} className="space-y-4">
+        {(errorMessage || errorEntries.length > 0) && (
+          <div
+            role="alert"
+            className="p-3 rounded-control bg-red-50 border border-red-200 text-red-700 text-sm space-y-1"
+          >
+            {errorMessage && <p className="font-medium">{errorMessage}</p>}
+            {errorEntries.length > 0 && (
+              <ul className="list-disc pl-5 text-xs space-y-0.5">
+                {errorEntries.map((err, idx) => (
+                  <li key={idx}>{err}</li>
                 ))}
               </ul>
-            </div>
-          )}
+            )}
+          </div>
+        )}
 
-          {/* Visibility Toggle */}
-          <div>
-            <span className="block text-xs font-medium text-slate-700 mb-1.5">
-              {t('study:cardForm.visibilityLabel')}
+        {/* Category Selector & Visibility */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-700">
+              {t('study:cardForm.categoryLabel')}
             </span>
-            <div className="flex bg-slate-100 border border-slate-200 rounded-control p-1 gap-1">
-              <button
-                type="button"
-                aria-pressed={Boolean(isPublic)}
-                onClick={() => setIsPublic(true)}
-                className={`flex-1 min-h-9 text-xs sm:text-sm font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                  isPublic
-                    ? 'bg-sky-700 text-white'
-                    : 'bg-transparent text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-              >
-                {t('study:cardForm.publicOption')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={!isPublic}
-                onClick={() => setIsPublic(false)}
-                className={`flex-1 min-h-9 text-xs sm:text-sm font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                  !isPublic
-                    ? 'bg-sky-700 text-white'
-                    : 'bg-transparent text-slate-600 hover:bg-white hover:text-slate-900'
-                }`}
-              >
-                {t('study:cardForm.privateOption')}
-              </button>
-            </div>
+            <SegmentedTabs
+              size="xs"
+              ariaLabel={t('study:cardForm.visibilityLabel')}
+              activeTab={isPublic ? 'public' : 'private'}
+              onChange={(val) => setIsPublic(val === 'public')}
+              tabs={[
+                { id: 'public', label: t('study:cardForm.publicOption') },
+                { id: 'private', label: t('study:cardForm.privateOption') },
+              ]}
+            />
           </div>
 
-          {/* Row: Type, Level, Lesson */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label
-                htmlFor="card-type-select"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                {t('study:cardForm.typeLabel')}
-              </label>
-              <Dropdown
-                id="card-type-select"
-                value={cardType}
-                onChange={setCardType}
-                options={getCardTypeOptions()}
-              />
-            </div>
+          <CardTypeSelector
+            size="sm"
+            value={cardType}
+            onChange={(nextType) => {
+              setCardType(nextType);
+              setFieldErrors({});
+            }}
+          />
+        </div>
 
-            <div>
-              <label
-                htmlFor="card-level-select"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                {t('study:cardForm.levelLabel')}
-              </label>
-              <Dropdown
-                id="card-level-select"
-                value={level}
-                onChange={setLevel}
-                options={JLPT_LEVELS}
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="card-lesson-input"
-                className="block text-xs font-medium text-slate-700 mb-1.5"
-              >
-                {t('study:cardForm.lessonLabel')}
-              </label>
-              <input
-                ref={lessonInputRef}
-                id="card-lesson-input"
-                type="text"
-                value={lesson}
-                aria-invalid={Boolean(fieldErrors.lesson)}
-                aria-describedby={
-                  fieldErrors.lesson ? 'card-lesson-error' : undefined
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setLesson(val);
-                  if (fieldErrors.lesson && val.trim()) {
-                    setFieldErrors((prev) => ({ ...prev, lesson: '' }));
-                  }
-                }}
-                className={`${BASE_INPUT_CLASS} ${
-                  fieldErrors.lesson ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
-                }`}
-              />
-              {fieldErrors.lesson && (
-                <p
-                  id="card-lesson-error"
-                  role="alert"
-                  className="mt-1.5 text-xs font-medium text-red-600"
-                >
-                  {fieldErrors.lesson}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Course selector + Quick Create Course */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label
-                htmlFor="card-course-select"
-                className="block text-xs font-medium text-slate-700"
-              >
-                {t('study:cardForm.courseLabel')}
-              </label>
+        {/* Metadata Row: Target Deck + Lesson + JLPT Level */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+          <div className="sm:col-span-5">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-medium text-slate-700">
+                {t('study:cardForm.targetDeckLabel')}
+              </span>
               <button
                 type="button"
-                onClick={() => {
-                  setShowNewCourseForm((prev) => !prev);
-                  setNewCourseError('');
-                  setFieldErrors((prev) => ({ ...prev, newCourseTitle: '' }));
-                }}
+                onClick={handleToggleNewCourse}
                 className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:text-sky-800 cursor-pointer"
               >
-                <PlusIcon className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {showNewCourseForm
-                    ? t('study:cardForm.toggleNewCourseClose')
-                    : t('study:cardForm.toggleNewCourseOpen')}
-                </span>
+                {!showNewCourseForm && (
+                  <PlusIcon className="w-4 h-4" aria-hidden="true" />
+                )}
+                {showNewCourseForm
+                  ? t('study:cardForm.toggleNewCourseClose')
+                  : t('study:cardForm.toggleNewCourseOpen')}
               </button>
             </div>
 
             {showNewCourseForm ? (
-              <div>
-                <div className="flex flex-col sm:flex-row gap-2 p-3 rounded-surface bg-slate-50 border border-slate-200">
+              <div className="space-y-1.5">
+                <div className="flex gap-2">
                   <input
                     ref={newCourseInputRef}
                     type="text"
-                    aria-label={t('study:cardForm.newCourseAria')}
-                    aria-invalid={Boolean(newCourseError)}
-                    aria-describedby={
-                      newCourseError ? 'new-course-title-error' : undefined
-                    }
                     value={newCourseTitle}
                     onChange={(e) => {
-                      const val = e.target.value;
-                      setNewCourseTitle(val);
-                      if (newCourseError) {
-                        setNewCourseError('');
-                        setFieldErrors((prev) => ({
-                          ...prev,
-                          newCourseTitle: '',
-                        }));
-                      }
+                      setNewCourseTitle(e.target.value);
+                      if (newCourseError) setNewCourseError('');
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleQuickCreateCourse();
-                      }
-                    }}
-                    className={`flex-1 min-h-10 px-3.5 py-2 rounded-control border bg-white text-slate-900 text-sm transition-colors duration-150 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 ${
-                      newCourseError
-                        ? 'border-red-400 focus:border-red-600 focus-visible:outline-red-600'
-                        : 'border-slate-200 hover:border-slate-300 focus:border-sky-700 focus-visible:outline-sky-700'
+                    placeholder={t('study:cardForm.newCoursePlaceholder')}
+                    aria-label={t('study:cardForm.newCourseAria')}
+                    aria-invalid={Boolean(newCourseError)}
+                    className={`${BASE_INPUT_CLASS} flex-1 min-w-0 ${
+                      newCourseError ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
                     }`}
                   />
                   <Button
+                    type="button"
+                    size="sm"
                     variant="primary"
+                    onClick={handleCreateCourse}
                     disabled={creatingCourse}
-                    onClick={handleQuickCreateCourse}
+                    className="shrink-0"
                   >
                     {creatingCourse
                       ? t('study:cardForm.creatingCourse')
@@ -642,387 +936,418 @@ export default function CardFormModal({
                   </Button>
                 </div>
                 {newCourseError && (
-                  <p
-                    id="new-course-title-error"
-                    role="alert"
-                    className="mt-1.5 text-xs font-medium text-red-600"
-                  >
+                  <p className="text-xs text-red-600 font-medium">
                     {newCourseError}
                   </p>
                 )}
               </div>
             ) : (
               <Dropdown
-                id="card-course-select"
+                id="card-form-course"
+                ariaLabel={t('study:cardForm.targetDeckLabel')}
                 value={courseId}
-                onChange={handleCourseChange}
+                onChange={setCourseId}
                 options={courseOptions}
+                searchable={courseOptions.length >= 6}
+                triggerClassName="w-full min-h-10"
               />
             )}
           </div>
 
-          {/* Bulk Update Course Cards Checkbox */}
-          {isEditing && (courseId || initialCard?.course) && (
-            <div className="p-3 rounded-control bg-slate-50 border border-slate-200">
-              <Checkbox
-                id="card-bulk-update-course"
-                checked={updateAllInCourse}
-                onChange={(e) => setUpdateAllInCourse(e.target.checked)}
-                label={t('study:cardForm.bulkUpdateCourseLabel')}
-                description={t('study:cardForm.bulkUpdateCourseDesc')}
+          <div className="sm:col-span-3">
+            <label
+              htmlFor="card-form-lesson"
+              className="block text-xs font-medium text-slate-700 mb-1.5"
+            >
+              {t('study:cardForm.lessonLabel')}
+              {REQUIRED_MARK}
+            </label>
+            <input
+              id="card-form-lesson"
+              ref={lessonInputRef}
+              type="text"
+              value={lesson}
+              onChange={(e) => {
+                setLesson(e.target.value);
+                clearFieldError('lesson');
+              }}
+              placeholder={t('study:cardForm.lessonPlaceholder')}
+              aria-invalid={Boolean(fieldErrors.lesson)}
+              className={`${BASE_INPUT_CLASS} ${
+                fieldErrors.lesson ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
+              }`}
+            />
+          </div>
+
+          <div className="sm:col-span-4">
+            <span className="block text-xs font-medium text-slate-700 mb-1.5">
+              {t('study:cardForm.levelLabel')}
+            </span>
+            <SegmentedTabs
+              size="sm"
+              variant="primary"
+              gridColsClass="grid-cols-5 w-full"
+              ariaLabel={t('study:cardForm.levelLabel')}
+              activeTab={level}
+              onChange={setLevel}
+              tabs={levelTabs}
+            />
+          </div>
+        </div>
+
+        {isBulkMode ? (
+          <div className="space-y-3.5 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-700">
+                  {t('study:cardForm.delimiterLabel')}
+                </span>
+                <SegmentedTabs
+                  size="xs"
+                  ariaLabel={t('study:cardForm.delimiterLabel')}
+                  activeTab={delimiter}
+                  onChange={setDelimiter}
+                  tabs={[
+                    { id: 'pipe', label: t('study:cardForm.delimiterPipe') },
+                    { id: 'tab', label: t('study:cardForm.delimiterTab') },
+                    { id: 'comma', label: t('study:cardForm.delimiterComma') },
+                  ]}
+                />
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-medium tabular-nums">
+                {bulkParsed.invalidCount > 0 && (
+                  <span className="text-red-600">
+                    {t('study:cardForm.bulkInvalidCount', {
+                      count: bulkParsed.invalidCount,
+                    })}
+                    {' · '}
+                  </span>
+                )}
+                <span
+                  className={
+                    bulkParsed.validRows.length > 0
+                      ? 'text-slate-700'
+                      : 'text-slate-500'
+                  }
+                >
+                  {t('study:cardForm.bulkReadyCount', {
+                    count: bulkParsed.validRows.length,
+                  })}
+                </span>
+              </div>
+            </div>
+
+            <Textarea
+              ref={bulkTextareaRef}
+              variant="surface"
+              rows={5}
+              value={bulkText}
+              onChange={(e) => {
+                setBulkText(e.target.value);
+                clearFieldError('bulkText');
+              }}
+              placeholder={bulkPlaceholder}
+              aria-label={t('study:cardForm.bulkMode')}
+              invalid={Boolean(fieldErrors.bulkText)}
+              className="font-jp resize-y min-h-[120px]"
+            />
+
+            <div className="max-h-56 overflow-y-auto rounded-surface border border-slate-200 bg-white">
+              <CommonTable
+                embedded
+                columns={previewColumns}
+                data={bulkParsed.rows}
+                getRowKey={(row) => row.lineNumber}
+                ariaLabel={t('study:cardForm.bulkMode')}
+                renderMobileRow={(row) => (
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="font-jp text-sm font-semibold text-slate-900">
+                          {row.frontText || '—'}
+                        </span>
+                        {row.reading && (
+                          <span className="font-jp text-xs text-sky-700">
+                            {row.reading}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-600 line-clamp-2">
+                        {row.meaning || '—'}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-xs font-medium shrink-0 ${
+                        row.isValid ? 'text-slate-500' : 'text-red-600'
+                      }`}
+                    >
+                      {row.isValid
+                        ? t('study:cardForm.previewValid')
+                        : t('study:cardForm.previewMissing')}
+                    </span>
+                  </div>
+                )}
+                emptyState={
+                  <div className="py-5 text-center">
+                    <p className="text-sm font-medium text-slate-600">
+                      {t('study:cardForm.bulkEmptyTitle')}
+                    </p>
+                  </div>
+                }
               />
             </div>
-          )}
-
-          {/* Japanese Content (Type-specific structured inputs) */}
-          <div
-            className={`grid grid-cols-1 gap-3 ${
-              cardType === 'kanji' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
-            }`}
-          >
+          </div>
+        ) : (
+          <div className="space-y-3.5 pt-1">
             <div>
               <label
-                htmlFor="card-front-text"
+                htmlFor="card-form-front"
                 className="block text-xs font-medium text-slate-700 mb-1.5"
               >
-                {cardType === 'kanji'
-                  ? t('study:cardForm.frontKanjiLabel')
-                  : cardType === 'vocabulary'
-                    ? t('study:cardForm.frontVocabLabel')
-                    : t('study:cardForm.frontGrammarLabel')}
+                {t('study:cardForm.frontLabel')}
+                {REQUIRED_MARK}
               </label>
               <input
+                id="card-form-front"
                 ref={frontInputRef}
-                id="card-front-text"
                 type="text"
                 value={frontText}
-                aria-invalid={Boolean(fieldErrors.frontText)}
-                aria-describedby={
-                  fieldErrors.frontText ? 'card-front-text-error' : undefined
-                }
-                onBlur={handleFrontBlur}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setFrontText(val);
-                  if (fieldErrors.frontText && val.trim()) {
-                    setFieldErrors((prev) => ({ ...prev, frontText: '' }));
-                  }
+                  setFrontText(e.target.value);
+                  clearFieldError('frontText');
                 }}
-                className={`${BASE_INPUT_CLASS} font-jp ${
+                onBlur={handleFrontBlur}
+                placeholder={t('study:cardForm.frontPlaceholder')}
+                aria-invalid={Boolean(fieldErrors.frontText)}
+                className={`${BASE_INPUT_CLASS} font-jp text-base ${
                   fieldErrors.frontText ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
                 }`}
               />
-              {fieldErrors.frontText && (
-                <p
-                  id="card-front-text-error"
-                  role="alert"
-                  className="mt-1.5 text-xs font-medium text-red-600"
-                >
-                  {fieldErrors.frontText}
-                </p>
-              )}
             </div>
 
-            {cardType === 'grammar' ? (
-              <div>
-                <label
-                  htmlFor="card-conjugation"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  {t('study:cardForm.grammarStructureLabel')}
-                </label>
-                <input
-                  id="card-conjugation"
-                  type="text"
-                  value={conjugation}
-                  onChange={(e) => setConjugation(e.target.value)}
-                  className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS} font-jp`}
-                />
-              </div>
-            ) : (
-              <div>
-                <label
-                  htmlFor="card-reading"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  {t('study:cardForm.readingLabel')}
-                </label>
-                <input
-                  id="card-reading"
-                  type="text"
-                  value={reading}
-                  onChange={(e) => setReading(e.target.value)}
-                  className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS} font-jp`}
-                />
-              </div>
-            )}
-
-            {cardType === 'kanji' && (
-              <div>
-                <label
-                  htmlFor="card-han-viet"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  {t('study:cardForm.hanVietLabel')}
-                </label>
-                <input
-                  id="card-han-viet"
-                  type="text"
-                  value={hanViet}
-                  onChange={(e) => setHanViet(e.target.value)}
-                  className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS}`}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* Bilingual Back Face (Level 1 Simplified) */}
-          <div className="pt-2 border-t border-slate-200 flex flex-col gap-3.5">
-            <div
-              role="tablist"
-              aria-label={t('common:contentForm.languageTabsAria')}
-              className="inline-flex bg-slate-100 border border-slate-200 p-1 rounded-control gap-1 self-start"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={contentLang === 'vi'}
-                onClick={() => setContentLang('vi')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                  contentLang === 'vi'
-                    ? 'bg-sky-700 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-                }`}
+            <div>
+              <label
+                htmlFor="card-form-meaning"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
               >
-                <span>{t('common:contentForm.viTab')}</span>
-                {fieldErrors.meaning && contentLang !== 'vi' && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-red-600"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={contentLang === 'en'}
-                onClick={() => setContentLang('en')}
-                className={`px-3 py-1 text-xs font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                  contentLang === 'en'
-                    ? 'bg-sky-700 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                {t('study:cardForm.meaningLabel')}
+                {REQUIRED_MARK}
+              </label>
+              <input
+                id="card-form-meaning"
+                ref={meaningInputRef}
+                type="text"
+                value={meaning}
+                onChange={(e) => {
+                  setMeaning(e.target.value);
+                  clearFieldError('meaning');
+                }}
+                placeholder={t('study:cardForm.meaningPlaceholder')}
+                aria-invalid={Boolean(fieldErrors.meaning)}
+                className={`${BASE_INPUT_CLASS} ${
+                  fieldErrors.meaning ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
                 }`}
-              >
-                {t('common:contentForm.enTab')}
-              </button>
-            </div>
-
-            {contentLang === 'vi' ? (
-              <div>
-                <label
-                  htmlFor="card-meaning"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  {t('study:cardForm.meaningLabel')}
-                </label>
-                <input
-                  ref={meaningInputRef}
-                  id="card-meaning"
-                  type="text"
-                  value={meaning}
-                  aria-invalid={Boolean(fieldErrors.meaning)}
-                  aria-describedby={
-                    fieldErrors.meaning ? 'card-meaning-error' : undefined
-                  }
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setMeaning(val);
-                    if (fieldErrors.meaning && val.trim()) {
-                      setFieldErrors((prev) => ({ ...prev, meaning: '' }));
-                    }
-                  }}
-                  className={`${BASE_INPUT_CLASS} ${
-                    fieldErrors.meaning ? INVALID_INPUT_CLASS : VALID_INPUT_CLASS
-                  }`}
-                />
-                {fieldErrors.meaning && (
-                  <p
-                    id="card-meaning-error"
-                    role="alert"
-                    className="mt-1.5 text-xs font-medium text-red-600"
-                  >
-                    {fieldErrors.meaning}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div>
-                <label
-                  htmlFor="card-meaning-en"
-                  className="block text-xs font-medium text-slate-700 mb-1.5"
-                >
-                  {t('study:cardForm.meaningEnLabel')}
-                </label>
-                <input
-                  id="card-meaning-en"
-                  type="text"
-                  value={enMeaning}
-                  onChange={(e) => setEnMeaning(e.target.value)}
-                  className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS}`}
-                />
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowOptionalBackFields((prev) => !prev)}
-              aria-expanded={showOptionalBackFields}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:text-sky-800 self-start cursor-pointer"
-            >
-              <ChevronDownIcon
-                className={`w-4 h-4 transition-transform duration-150 ${
-                  showOptionalBackFields ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
               />
-              <span>
-                {showOptionalBackFields
-                  ? t('study:cardForm.hideOptionalBack')
-                  : t('study:cardForm.showOptionalBack')}
-              </span>
-            </button>
+            </div>
 
-            {showOptionalBackFields &&
-              (contentLang === 'vi' ? (
-                <div className="flex flex-col gap-3.5 pt-1">
-                  {cardType === 'vocabulary' && (
-                    <div>
-                      <label
-                        htmlFor="card-vocab-conjugation"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:cardForm.vocabConjugationLabel')}
-                      </label>
-                      <input
-                        id="card-vocab-conjugation"
-                        type="text"
-                        value={conjugation}
-                        onChange={(e) => setConjugation(e.target.value)}
-                        className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS} font-jp`}
-                      />
-                    </div>
-                  )}
+            <div>
+              <label
+                htmlFor="card-form-usage-notes"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                {t('study:cardForm.usageNotesLabel')}
+              </label>
+              <Textarea
+                id="card-form-usage-notes"
+                rows={2}
+                value={usageNotes}
+                onChange={(e) => setUsageNotes(e.target.value)}
+                placeholder={t('study:cardForm.usageNotesPlaceholder')}
+                className="resize-y"
+              />
+            </div>
 
+            <CollapsibleSection
+              title={
+                showAdvanced
+                  ? t('study:cardForm.hideAdvancedDetails')
+                  : t('study:cardForm.showAdvancedDetails')
+              }
+              expanded={showAdvanced}
+              onToggle={() => setShowAdvanced((prev) => !prev)}
+              hasIndicator={hasAdvancedValues}
+            >
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
-                      htmlFor="card-usage-notes"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                      htmlFor="card-form-reading"
+                      className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      {t('study:cardForm.usageNotesLabel')}
+                      {t('study:cardForm.readingLabel')}
                     </label>
-                    <textarea
-                      id="card-usage-notes"
-                      rows={2}
-                      value={usageNotes}
-                      onChange={(e) => setUsageNotes(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
+                    <input
+                      id="card-form-reading"
+                      type="text"
+                      value={reading}
+                      onChange={(e) => setReading(e.target.value)}
+                      placeholder={t('study:cardForm.readingPlaceholder')}
+                      className={`${BASE_INPUT_CLASS} font-jp ${VALID_INPUT_CLASS}`}
                     />
                   </div>
 
                   <div>
                     <label
-                      htmlFor="card-examples"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                      htmlFor="card-form-conjugation"
+                      className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      {t('study:cardForm.examplesLabel')}
+                      {conjugationLabel}
                     </label>
-                    <textarea
-                      id="card-examples"
-                      rows={3}
-                      value={examples}
-                      onChange={(e) => setExamples(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm font-jp transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
+                    <input
+                      id="card-form-conjugation"
+                      type="text"
+                      value={conjugation}
+                      onChange={(e) => setConjugation(e.target.value)}
+                      placeholder={t('study:cardForm.conjugationPlaceholder')}
+                      className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS}`}
                     />
                   </div>
                 </div>
-              ) : (
-                <div className="flex flex-col gap-3.5 pt-1">
-                  {cardType === 'grammar' && (
-                    <div>
-                      <label
-                        htmlFor="card-conjugation-en"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:cardForm.conjugationEnLabel')}
-                      </label>
-                      <input
-                        id="card-conjugation-en"
-                        type="text"
-                        value={enConjugation}
-                        onChange={(e) => setEnConjugation(e.target.value)}
-                        className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS} font-jp`}
-                      />
+
+                <div>
+                  <label
+                    htmlFor="card-form-examples"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    {t('study:cardForm.examplesLabel')}
+                  </label>
+                  <Textarea
+                    id="card-form-examples"
+                    rows={2}
+                    value={examples}
+                    onChange={(e) => setExamples(e.target.value)}
+                    placeholder={t('study:cardForm.examplesPlaceholder')}
+                    className="font-jp resize-y"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-600">
+                      {t('study:cardForm.contentLanguageLabel')}
+                    </span>
+                    <SegmentedTabs
+                      size="xs"
+                      ariaLabel={t('study:cardForm.contentLanguageLabel')}
+                      activeTab={contentLang}
+                      onChange={setContentLang}
+                      tabs={[
+                        { id: 'vi', label: 'Tiếng Việt' },
+                        { id: 'en', label: 'English' },
+                      ]}
+                    />
+                  </div>
+
+                  {contentLang === 'en' && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label
+                            htmlFor="card-form-meaning-en"
+                            className="block text-xs font-medium text-slate-700 mb-1"
+                          >
+                            {t('study:cardForm.meaningEnLabel')}
+                          </label>
+                          <input
+                            id="card-form-meaning-en"
+                            type="text"
+                            value={meaningEn}
+                            onChange={(e) => setMeaningEn(e.target.value)}
+                            placeholder={t(
+                              'study:cardForm.meaningEnPlaceholder'
+                            )}
+                            className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS}`}
+                          />
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="card-form-conjugation-en"
+                            className="block text-xs font-medium text-slate-700 mb-1"
+                          >
+                            {t('study:cardForm.conjugationEnLabel')}
+                          </label>
+                          <input
+                            id="card-form-conjugation-en"
+                            type="text"
+                            value={conjugationEn}
+                            onChange={(e) => setConjugationEn(e.target.value)}
+                            placeholder={t(
+                              'study:cardForm.conjugationEnPlaceholder'
+                            )}
+                            className={`${BASE_INPUT_CLASS} ${VALID_INPUT_CLASS}`}
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="card-form-usage-en"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          {t('study:cardForm.usageNotesEnLabel')}
+                        </label>
+                        <Textarea
+                          id="card-form-usage-en"
+                          rows={2}
+                          value={usageNotesEn}
+                          onChange={(e) => setUsageNotesEn(e.target.value)}
+                          placeholder={t(
+                            'study:cardForm.usageNotesEnPlaceholder'
+                          )}
+                          className="resize-y"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="card-form-examples-en"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          {t('study:cardForm.examplesEnLabel')}
+                        </label>
+                        <Textarea
+                          id="card-form-examples-en"
+                          rows={2}
+                          value={examplesEn}
+                          onChange={(e) => setExamplesEn(e.target.value)}
+                          placeholder={t(
+                            'study:cardForm.examplesEnPlaceholder'
+                          )}
+                          className="resize-y"
+                        />
+                      </div>
                     </div>
                   )}
-
-                  <div>
-                    <label
-                      htmlFor="card-usage-notes-en"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
-                    >
-                      {t('study:cardForm.usageNotesEnLabel')}
-                    </label>
-                    <textarea
-                      id="card-usage-notes-en"
-                      rows={2}
-                      value={enUsageNotes}
-                      onChange={(e) => setEnUsageNotes(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="card-examples-en"
-                      className="block text-xs font-medium text-slate-700 mb-1.5"
-                    >
-                      {t('study:cardForm.examplesEnLabel')}
-                    </label>
-                    <textarea
-                      id="card-examples-en"
-                      rows={3}
-                      value={enExamples}
-                      onChange={(e) => setEnExamples(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm font-jp transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
-                    />
-                  </div>
                 </div>
-              ))}
-          </div>
+              </div>
+            </CollapsibleSection>
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-            <Button
-              variant="secondary"
-              disabled={submitting || creatingCourse}
-              onClick={handleSafeClose}
-            >
-              {hasCreatedCard ? t('common:actions.close') : t('common:actions.cancel')}
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              disabled={submitting || creatingCourse}
-            >
-              {submitting
-                ? t('common:actions.saving')
-                : isEditing
-                  ? t('study:cardForm.saveChangesButton')
-                  : t('study:cardForm.createCardButton')}
-            </Button>
+            <FlashcardPreview card={previewCard} />
           </div>
-        </form>
-      </div>
-    </div>
+        )}
+
+        {isEditing && courseId && (
+          <div className="p-3.5 rounded-surface border border-slate-200 bg-slate-50/70">
+            <Checkbox
+              checked={updateAllInCourse}
+              onChange={(e) => setUpdateAllInCourse(e.target.checked)}
+              label={t('study:cardForm.bulkUpdateCourseLabel')}
+            />
+          </div>
+        )}
+      </form>
+    </Modal>
   );
 }

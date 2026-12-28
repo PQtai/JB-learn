@@ -8,8 +8,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   PlusIcon,
-  PencilSquareIcon,
-  TrashIcon,
   BookOpenIcon,
   ArrowRightIcon,
   PlayIcon,
@@ -17,17 +15,34 @@ import {
   LightBulbIcon,
   Square3Stack3DIcon,
   TrophyIcon,
-  XMarkIcon,
   EllipsisHorizontalIcon,
 } from '@heroicons/react/24/outline';
+import Modal from '../components/ui/Modal';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-import Dropdown from '../components/ui/Dropdown';
+import Input from '../components/ui/Input';
+import Textarea from '../components/ui/Textarea';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import PillRadioGroup from '../components/ui/PillRadioGroup';
+import CardTypeSelector from '../components/ui/CardTypeSelector';
+import CollapsibleSection from '../components/ui/CollapsibleSection';
+import CourseDeckCard from '../components/ui/CourseDeckCard';
+import CourseDeckPreview from '../components/ui/CourseDeckPreview';
 import Skeleton from '../components/ui/Skeleton';
 import EmptyState from '../components/ui/EmptyState';
 import { CourseProgressRingSvg } from '../components/ui/SvgIcons';
+import SeasonalHeroEffect from '../components/ui/SeasonalHeroEffect';
+import {
+  readFormDraft,
+  clearFormDraft,
+  useFormDraft,
+} from '../hooks/useFormDraft';
 import heroFujiSakuraImg from '../assets/courses/hero-fuji-sakura.jpg';
+import {
+  SEASONAL_THEMES,
+  loadSeasonalHeroImage,
+} from '../utils/seasonalThemes';
 import vocabHeaderBgImg from '../assets/courses/vocab-header-bg.jpg';
 import kanjiHeaderBgImg from '../assets/courses/kanji-header-bg.jpg';
 import grammarHeaderBgImg from '../assets/courses/grammar-header-bg.jpg';
@@ -35,10 +50,7 @@ import mascotManekiNekoImg from '../assets/courses/mascot-maneki-neko.png';
 import { useAuth } from '../context/useAuth';
 import { useSystemConfig } from '../context/useSystemConfig';
 import { useToast } from '../context/useToast';
-import {
-  getCardTypeOptions,
-  JLPT_LEVELS,
-} from '../constants/cards';
+import { JLPT_LEVELS, JLPT_PILL_OPTIONS } from '../constants/cards';
 import {
   fetchCourses,
   fetchCards,
@@ -58,22 +70,12 @@ import {
 
 const ROADMAP_STAGES = ['starter', 'N5', 'N4', 'N3', 'N2', 'N1'];
 const TYPE_GROUP_ORDER = ['vocabulary', 'kanji', 'grammar'];
-
-const EXAM_TITLE_REGEX = /mondai|đề thi|luyện thi|shinkanzen|exam|jlpt test/i;
-const TOPIC_TITLE_REGEX = /tượng thanh|chuyên đề|onomatopoeia|đồng nghĩa|synonym/i;
-
-function getCourseFocusTag(course) {
-  const titleText = String(course?.title || '');
-  if (EXAM_TITLE_REGEX.test(titleText)) return 'exam';
-  if (TOPIC_TITLE_REGEX.test(titleText)) return 'topic';
-  return 'core';
-}
-
-function getFocusBadgeVariant(tag) {
-  if (tag === 'exam') return 'exam';
-  if (tag === 'topic') return 'topic';
-  return 'core';
-}
+const COURSE_FORM_ID = 'courses-page-course-form';
+const REQUIRED_MARK = (
+  <span className="text-red-600 ml-0.5" aria-hidden="true">
+    *
+  </span>
+);
 
 const SUBJECT_THEME = {
   vocabulary: {
@@ -119,8 +121,36 @@ export default function CoursesPage() {
     hasPermission,
     hasAnyPermission,
   } = useAuth();
-  const { isModuleEnabled, getModuleBlockReason, getModuleInfo } =
-    useSystemConfig();
+  const {
+    isModuleEnabled,
+    getModuleBlockReason,
+    getModuleInfo,
+    seasonTheme,
+    effectiveSeason,
+    autoSeasonEnabled,
+    seasonalEffectsEnabled,
+  } = useSystemConfig();
+  const activeHeroSeason =
+    seasonTheme === 'default' && !autoSeasonEnabled
+      ? 'default'
+      : effectiveSeason || 'spring';
+  const activeSeasonConfig =
+    SEASONAL_THEMES[activeHeroSeason] || SEASONAL_THEMES.default;
+  const [heroImgSrc, setHeroImgSrc] = useState(heroFujiSakuraImg);
+
+  useEffect(() => {
+    let ignore = false;
+    loadSeasonalHeroImage(activeHeroSeason)
+      .then((src) => {
+        if (!ignore && src) setHeroImgSrc(src);
+      })
+      .catch(() => {
+        if (!ignore) setHeroImgSrc(heroFujiSakuraImg);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [activeHeroSeason]);
   const { showToast } = useToast();
   const { t, i18n } = useTranslation(['study', 'common']);
 
@@ -166,7 +196,7 @@ export default function CoursesPage() {
   // Course form state
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
-  const [contentLang, setContentLang] = useState('vi');
+  const [showEnDetails, setShowEnDetails] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [enTitle, setEnTitle] = useState('');
@@ -417,39 +447,151 @@ export default function CoursesPage() {
   };
 
   const handleOpenCreate = (presetLevel = 'N3', presetType = 'grammar') => {
+    const draft = readFormDraft('jb_course_form_draft:new');
     setEditingCourse(null);
-    setContentLang('vi');
-    setTitle('');
-    setDescription('');
-    setEnTitle('');
-    setEnDescription('');
-    setLevel(JLPT_LEVELS.includes(presetLevel) ? presetLevel : 'N3');
-    setCardType(TYPE_GROUP_ORDER.includes(presetType) ? presetType : 'grammar');
-    setIsPublic(true);
+    setTitle(draft?.title || '');
+    setDescription(draft?.description || '');
+    setEnTitle(draft?.enTitle || '');
+    setEnDescription(draft?.enDescription || '');
+    setShowEnDetails(Boolean(draft?.enTitle || draft?.enDescription));
+    setLevel(
+      draft?.level || (JLPT_LEVELS.includes(presetLevel) ? presetLevel : 'N3')
+    );
+    setCardType(
+      draft?.cardType ||
+        (TYPE_GROUP_ORDER.includes(presetType) ? presetType : 'grammar')
+    );
+    setIsPublic(typeof draft?.isPublic === 'boolean' ? draft.isPublic : true);
     setFormError('');
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (course) => {
+    const draft = readFormDraft(`jb_course_form_draft:edit:${course.id}`);
+    const nextEnTitle =
+      draft?.enTitle !== undefined
+        ? draft.enTitle
+        : (course.translations?.en?.title || '');
+    const nextEnDesc =
+      draft?.enDescription !== undefined
+        ? draft.enDescription
+        : (course.translations?.en?.description || '');
     setEditingCourse(course);
-    setContentLang('vi');
-    setTitle(course.source_values?.title ?? course.title ?? '');
-    setDescription(
-      course.source_values?.description ?? course.description ?? ''
+    setTitle(
+      draft?.title !== undefined
+        ? draft.title
+        : (course.source_values?.title ?? course.title ?? '')
     );
-    setEnTitle(course.translations?.en?.title || '');
-    setEnDescription(course.translations?.en?.description || '');
-    setLevel(course.level || 'N3');
-    setCardType(course.card_type || 'grammar');
-    setIsPublic(course.is_public ?? true);
+    setDescription(
+      draft?.description !== undefined
+        ? draft.description
+        : (course.source_values?.description ?? course.description ?? '')
+    );
+    setEnTitle(nextEnTitle);
+    setEnDescription(nextEnDesc);
+    setShowEnDetails(Boolean(nextEnTitle || nextEnDesc));
+    setLevel(draft?.level || course.level || 'N3');
+    setCardType(draft?.cardType || course.card_type || 'grammar');
+    setIsPublic(
+      typeof draft?.isPublic === 'boolean'
+        ? draft.isPublic
+        : (course.is_public ?? true)
+    );
     setFormError('');
     setIsFormOpen(true);
+  };
+
+  const courseDraftKey = editingCourse?.id
+    ? `jb_course_form_draft:edit:${editingCourse.id}`
+    : 'jb_course_form_draft:new';
+
+  const hasCourseDraft = useMemo(() => {
+    if (editingCourse?.id) {
+      const baseTitle =
+        editingCourse.source_values?.title ?? editingCourse.title ?? '';
+      const baseDesc =
+        editingCourse.source_values?.description ??
+        editingCourse.description ??
+        '';
+      const baseEnTitle = editingCourse.translations?.en?.title || '';
+      const baseEnDesc = editingCourse.translations?.en?.description || '';
+      return (
+        title !== baseTitle ||
+        description !== baseDesc ||
+        enTitle !== baseEnTitle ||
+        enDescription !== baseEnDesc ||
+        level !== (editingCourse.level || 'N3') ||
+        cardType !== (editingCourse.card_type || 'grammar') ||
+        Boolean(isPublic) !== Boolean(editingCourse.is_public ?? true)
+      );
+    }
+    return Boolean(
+      title.trim() ||
+        description.trim() ||
+        enTitle.trim() ||
+        enDescription.trim()
+    );
+  }, [
+    editingCourse,
+    title,
+    description,
+    enTitle,
+    enDescription,
+    level,
+    cardType,
+    isPublic,
+  ]);
+
+  const courseDraftValue = useMemo(
+    () => ({
+      title,
+      description,
+      enTitle,
+      enDescription,
+      level,
+      cardType,
+      isPublic,
+    }),
+    [title, description, enTitle, enDescription, level, cardType, isPublic]
+  );
+
+  useFormDraft({
+    storageKey: courseDraftKey,
+    value: courseDraftValue,
+    enabled: isFormOpen,
+    shouldPersist: hasCourseDraft,
+  });
+
+  const handleDiscardCourseDraft = () => {
+    clearFormDraft(courseDraftKey);
+    if (editingCourse?.id) {
+      const baseEnTitle = editingCourse.translations?.en?.title || '';
+      const baseEnDesc = editingCourse.translations?.en?.description || '';
+      setTitle(editingCourse.source_values?.title ?? editingCourse.title ?? '');
+      setDescription(
+        editingCourse.source_values?.description ??
+          editingCourse.description ??
+          ''
+      );
+      setEnTitle(baseEnTitle);
+      setEnDescription(baseEnDesc);
+      setShowEnDetails(Boolean(baseEnTitle || baseEnDesc));
+      setLevel(editingCourse.level || 'N3');
+      setCardType(editingCourse.card_type || 'grammar');
+      setIsPublic(editingCourse.is_public ?? true);
+    } else {
+      setTitle('');
+      setDescription('');
+      setEnTitle('');
+      setEnDescription('');
+      setShowEnDetails(false);
+    }
+    setFormError('');
   };
 
   const handleSubmitCourse = async (e) => {
     e.preventDefault();
     if (!title.trim()) {
-      setContentLang('vi');
       setFormError(t('study:courses.titleRequiredError'));
       return;
     }
@@ -488,6 +630,7 @@ export default function CoursesPage() {
         await createCourse(payload);
         showToast(t('study:courses.createSuccess'), 'success');
       }
+      clearFormDraft(courseDraftKey);
       setIsFormOpen(false);
       await reloadCourses();
     } catch (err) {
@@ -558,228 +701,38 @@ export default function CoursesPage() {
   return (
     <main className="w-full mx-auto px-3 sm:px-5 pt-3 pb-16 flex-1 flex flex-col gap-3.5 sm:gap-4">
       {/* Create / Edit Course Modal */}
-      {!isGuest && isFormOpen && (
-        <div
-          className="fixed inset-0 bg-slate-900/40 flex items-center justify-center z-50 p-4 animate-backdrop-in"
-          onClick={() => {
-            if (!submitting) setIsFormOpen(false);
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="course-modal-title"
-        >
-          <div
-            className="bg-white border border-slate-200 rounded-surface shadow-sm max-w-lg w-full max-h-[90vh] flex flex-col animate-popup-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-b border-slate-200 rounded-t-surface flex items-center justify-between">
-              <h2
-                id="course-modal-title"
-                className="text-sm sm:text-base font-semibold text-slate-900"
-              >
-                {editingCourse
-                  ? t('study:courses.editModalTitle')
-                  : t('study:courses.createModalTitle')}
-              </h2>
-              <Button
-                variant="secondary"
-                size="icon"
-                disabled={submitting}
-                onClick={() => {
-                  if (!submitting) setIsFormOpen(false);
-                }}
-                aria-label={t('study:courses.closeFormAria')}
-              >
-                <XMarkIcon className="w-5 h-5" aria-hidden="true" />
-              </Button>
-            </div>
-
-            <form
-              noValidate
-              onSubmit={handleSubmitCourse}
-              className="p-4 sm:p-6 overflow-y-auto flex flex-col gap-4"
-            >
-              {formError && (
-                <div
-                  className="bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm rounded-control p-3"
-                  role="alert"
-                >
-                  {formError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="course-type-select"
-                    className="block text-xs font-medium text-slate-700 mb-1.5"
-                  >
-                    {t('study:courses.typeLabel')}
-                  </label>
-                  <Dropdown
-                    id="course-type-select"
-                    value={cardType}
-                    onChange={setCardType}
-                    options={getCardTypeOptions()}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="course-level-select"
-                    className="block text-xs font-medium text-slate-700 mb-1.5"
-                  >
-                    {t('study:courses.levelLabel')}
-                  </label>
-                  <Dropdown
-                    id="course-level-select"
-                    value={level}
-                    onChange={setLevel}
-                    options={JLPT_LEVELS}
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 border-t border-slate-200 flex flex-col gap-3.5">
-                <div
-                  role="tablist"
-                  aria-label={t('common:contentForm.languageTabsAria')}
-                  className="inline-flex bg-slate-100 border border-slate-200 p-1 rounded-control gap-1 self-start"
-                >
-                  <button
+      {!isGuest && (
+        <Modal
+          isOpen={isFormOpen}
+          onClose={submitting ? undefined : () => setIsFormOpen(false)}
+          maxWidthClass="max-w-2xl"
+          titleId="course-modal-title"
+          title={
+            editingCourse
+              ? t('study:courses.editModalTitle')
+              : t('study:courses.createModalTitle')
+          }
+          closeAriaLabel={t('study:courses.closeFormAria')}
+          footer={
+            <>
+              <div>
+                {hasCourseDraft && (
+                  <Button
                     type="button"
-                    role="tab"
-                    aria-selected={contentLang === 'vi'}
-                    onClick={() => setContentLang('vi')}
-                    className={`px-3 py-1 text-xs font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                      contentLang === 'vi'
-                        ? 'bg-sky-700 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-                    }`}
+                    variant="ghost"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={handleDiscardCourseDraft}
                   >
-                    {t('common:contentForm.viTab')}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={contentLang === 'en'}
-                    onClick={() => setContentLang('en')}
-                    className={`px-3 py-1 text-xs font-medium rounded-control transition-colors duration-150 cursor-pointer ${
-                      contentLang === 'en'
-                        ? 'bg-sky-700 text-white'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-                    }`}
-                  >
-                    {t('common:contentForm.enTab')}
-                  </button>
-                </div>
-
-                {contentLang === 'vi' ? (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="course-title-input"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:courses.titleLabel')}
-                      </label>
-                      <input
-                        id="course-title-input"
-                        type="text"
-                        value={title}
-                        onChange={(e) => setTitle(e.target.value)}
-                        className="w-full min-h-10 px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="course-desc-input"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:courses.descriptionLabel')}
-                      </label>
-                      <textarea
-                        id="course-desc-input"
-                        rows={2}
-                        value={description}
-                        onChange={(e) => setDescription(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div>
-                      <label
-                        htmlFor="course-title-en-input"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:courses.titleEnLabel')}
-                      </label>
-                      <input
-                        id="course-title-en-input"
-                        type="text"
-                        value={enTitle}
-                        onChange={(e) => setEnTitle(e.target.value)}
-                        className="w-full min-h-10 px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="course-desc-en-input"
-                        className="block text-xs font-medium text-slate-700 mb-1.5"
-                      >
-                        {t('study:courses.descriptionEnLabel')}
-                      </label>
-                      <textarea
-                        id="course-desc-en-input"
-                        rows={2}
-                        value={enDescription}
-                        onChange={(e) => setEnDescription(e.target.value)}
-                        className="w-full px-3.5 py-2 rounded-control border border-slate-200 bg-white hover:border-slate-300 text-slate-900 text-sm transition-colors duration-150 focus:border-sky-700 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 resize-y"
-                      />
-                    </div>
-                  </>
+                    {t('common:actions.discardDraft')}
+                  </Button>
                 )}
               </div>
-
-              <div>
-                <span className="block text-xs font-medium text-slate-700 mb-1.5">
-                  {t('study:courses.visibilityLabel')}
-                </span>
-                <div className="flex bg-slate-100 border border-slate-200 rounded-control p-1 gap-1">
-                  <button
-                    type="button"
-                    aria-pressed={Boolean(isPublic)}
-                    onClick={() => setIsPublic(true)}
-                    className={`flex-1 min-h-9 text-xs sm:text-sm font-medium rounded-control cursor-pointer transition-colors duration-150 ${
-                      isPublic
-                        ? 'bg-sky-700 text-white'
-                        : 'bg-transparent text-slate-600 hover:bg-white hover:text-slate-900'
-                    }`}
-                  >
-                    {t('study:courses.publicOption')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={!isPublic}
-                    onClick={() => setIsPublic(false)}
-                    className={`flex-1 min-h-9 text-xs sm:text-sm font-medium rounded-control cursor-pointer transition-colors duration-150 ${
-                      !isPublic
-                        ? 'bg-sky-700 text-white'
-                        : 'bg-transparent text-slate-600 hover:bg-white hover:text-slate-900'
-                    }`}
-                  >
-                    {t('study:courses.privateOption')}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+              <div className="flex items-center gap-2.5 ml-auto">
                 <Button
+                  type="button"
                   variant="secondary"
+                  size="sm"
                   disabled={submitting}
                   onClick={() => {
                     if (!submitting) setIsFormOpen(false);
@@ -787,15 +740,166 @@ export default function CoursesPage() {
                 >
                   {t('common:actions.cancel')}
                 </Button>
-                <Button type="submit" variant="primary" disabled={submitting}>
-                  {submitting
-                    ? t('common:actions.saving')
-                    : t('study:courses.saveCourseButton')}
+                <Button
+                  type="submit"
+                  form={COURSE_FORM_ID}
+                  variant="primary"
+                  size="sm"
+                  disabled={submitting}
+                >
+                  {!editingCourse && (
+                    <PlusIcon className="w-4 h-4" aria-hidden="true" />
+                  )}
+                  <span>
+                    {submitting
+                      ? t('common:actions.saving')
+                      : t('study:courses.saveCourseButton')}
+                  </span>
                 </Button>
               </div>
-            </form>
-          </div>
-        </div>
+            </>
+          }
+        >
+          <form
+            id={COURSE_FORM_ID}
+            noValidate
+            onSubmit={handleSubmitCourse}
+            className="space-y-4"
+          >
+            {formError && (
+              <div
+                className="bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm rounded-control p-3"
+                role="alert"
+              >
+                {formError}
+              </div>
+            )}
+
+            <CourseDeckPreview
+              title={title}
+              description={description}
+              cardType={cardType}
+              level={level}
+              isPublic={isPublic}
+              cardCount={editingCourse?.card_count ?? 0}
+              emptyTitlePlaceholder={t('study:courses.titlePlaceholder')}
+            />
+
+            <div>
+              <label
+                htmlFor="course-title-input"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                {t('study:courses.titleLabel')}
+                {REQUIRED_MARK}
+              </label>
+              <Input
+                id="course-title-input"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={t('study:courses.titlePlaceholder')}
+                invalid={Boolean(formError && !title.trim())}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-700">
+                  {t('study:courses.typeLabel')}
+                </span>
+                <SegmentedTabs
+                  size="xs"
+                  ariaLabel={t('study:courses.visibilityLabel')}
+                  activeTab={isPublic ? 'public' : 'private'}
+                  onChange={(val) => setIsPublic(val === 'public')}
+                  tabs={[
+                    { id: 'public', label: t('study:courses.publicOption') },
+                    { id: 'private', label: t('study:courses.privateOption') },
+                  ]}
+                />
+              </div>
+
+              <CardTypeSelector
+                size="sm"
+                value={cardType}
+                onChange={setCardType}
+                ariaLabel={t('study:courses.typeLabel')}
+              />
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-slate-700 mb-1.5">
+                {t('study:courses.levelLabel')}
+              </span>
+              <PillRadioGroup
+                size="sm"
+                ariaLabel={t('study:courses.levelLabel')}
+                value={level}
+                onChange={setLevel}
+                options={JLPT_PILL_OPTIONS}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="course-desc-input"
+                className="block text-xs font-medium text-slate-700 mb-1.5"
+              >
+                {t('study:courses.descriptionLabel')}
+              </label>
+              <Textarea
+                id="course-desc-input"
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className="resize-y"
+              />
+            </div>
+
+            <CollapsibleSection
+              title={
+                showEnDetails
+                  ? t('study:cardForm.hideAdvancedDetails')
+                  : t('study:cardForm.showAdvancedDetails')
+              }
+              expanded={showEnDetails}
+              onToggle={() => setShowEnDetails((prev) => !prev)}
+              hasIndicator={Boolean(enTitle.trim() || enDescription.trim())}
+            >
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="course-title-en-input"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    {t('study:courses.titleEnLabel')}
+                  </label>
+                  <Input
+                    id="course-title-en-input"
+                    value={enTitle}
+                    onChange={(e) => setEnTitle(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="course-desc-en-input"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    {t('study:courses.descriptionEnLabel')}
+                  </label>
+                  <Textarea
+                    id="course-desc-en-input"
+                    rows={2}
+                    value={enDescription}
+                    onChange={(e) => setEnDescription(e.target.value)}
+                    className="resize-y"
+                  />
+                </div>
+              </div>
+            </CollapsibleSection>
+          </form>
+        </Modal>
       )}
 
       {openSidebar && (error || (!loading && courses.length === 0)) && (
@@ -934,11 +1038,14 @@ export default function CoursesPage() {
                   className="relative overflow-hidden rounded-surface bg-[var(--color-hero-cream)] px-5 pt-5 pb-4 sm:px-6 sm:pt-6 sm:pb-4 md:min-h-[296px] xl:min-h-[320px] flex flex-col justify-between"
                 >
                   <img
-                    src={heroFujiSakuraImg}
+                    src={heroImgSrc}
                     alt=""
                     aria-hidden="true"
                     className="hidden md:block absolute inset-y-0 right-0 w-[88%] lg:w-[85%] xl:w-[82%] h-full object-cover object-[right_38%] pointer-events-none select-none [mask-image:linear-gradient(to_right,transparent_0%,transparent_8%,black_28%)]"
                   />
+                  {seasonalEffectsEnabled && (
+                    <SeasonalHeroEffect effectType={activeSeasonConfig.effectType} />
+                  )}
 
                   <div className="relative z-10 flex flex-col justify-between flex-1 gap-4">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -955,7 +1062,7 @@ export default function CoursesPage() {
 
                     <div className="max-w-lg flex flex-col gap-1">
                       <p className="font-jp text-2xl sm:text-[32px] font-bold text-slate-900 leading-tight tracking-tight">
-                        {t('study:courses.roadmap.heroGreetingJp')}
+                        {t(activeSeasonConfig.greetingKey)}
                       </p>
                       <h2 className="text-xl sm:text-[26px] font-bold text-slate-900 leading-tight tracking-tight">
                         {t('study:courses.roadmap.heroMotivation')}
@@ -1436,7 +1543,6 @@ export default function CoursesPage() {
                                     total: course.card_count ?? 0,
                                     studied: 0,
                                   };
-                                  const focusTag = getCourseFocusTag(course);
                                   const canEditCourse = Boolean(
                                     course.can_edit ??
                                       (course.can_manage || course.is_owner)
@@ -1445,138 +1551,20 @@ export default function CoursesPage() {
                                     course.can_delete ??
                                       (course.can_manage || course.is_owner)
                                   );
-                                  const isCompleted =
-                                    prog.total > 0 && prog.studied >= prog.total;
 
                                   return (
-                                    <div
+                                    <CourseDeckCard
                                       key={course.id}
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={(e) => {
-                                        if (e.target?.closest?.('button'))
-                                          return;
-                                        handleSelectCourseToStudy(course);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.target?.closest?.('button'))
-                                          return;
-                                        if (
-                                          e.key === 'Enter' ||
-                                          e.key === ' '
-                                        ) {
-                                          e.preventDefault();
-                                          handleSelectCourseToStudy(course);
-                                        }
-                                      }}
-                                      className={`bg-white border ${theme.cardBorder} hover:border-sky-300 rounded-control p-3 flex flex-col justify-between gap-2.5 cursor-pointer transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700`}
-                                    >
-                                      <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                          <h4 className="text-sm font-semibold text-slate-900 leading-snug">
-                                            {course.title}
-                                          </h4>
-                                          <p className="text-xs text-slate-500 mt-1 tabular-nums truncate">
-                                            {t('study:courses.cardsCount', {
-                                              count: prog.total,
-                                            })}
-                                            {prog.studied > 0
-                                              ? ` · ${
-                                                  isCompleted
-                                                    ? t(
-                                                        'study:courses.roadmap.completedDeck',
-                                                        { total: prog.total }
-                                                      )
-                                                    : t(
-                                                        'study:courses.roadmap.inProgress',
-                                                        {
-                                                          studied: prog.studied,
-                                                          total: prog.total,
-                                                        }
-                                                      )
-                                                }`
-                                              : course.description
-                                                ? ` · ${course.description}`
-                                                : ''}
-                                          </p>
-                                        </div>
-
-                                        <div className="flex items-center gap-1 shrink-0">
-                                          <Badge
-                                            variant={getFocusBadgeVariant(
-                                              focusTag
-                                            )}
-                                          >
-                                            {t(
-                                              `study:courses.focusTags.${focusTag}`
-                                            )}
-                                          </Badge>
-                                          {!course.is_public && (
-                                            <Badge variant="private">
-                                              {t('study:courses.privateTag')}
-                                            </Badge>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div
-                                        className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        <div className="flex items-center gap-1.5">
-                                          {canEditCourse && (
-                                            <Button
-                                              variant="secondary"
-                                              size="icon"
-                                              className="sm:w-7 sm:h-7 w-7 h-7"
-                                              onClick={() =>
-                                                handleOpenEdit(course)
-                                              }
-                                              aria-label={t(
-                                                'study:courses.editAria',
-                                                { title: course.title }
-                                              )}
-                                            >
-                                              <PencilSquareIcon
-                                                className="w-4 h-4"
-                                                aria-hidden="true"
-                                              />
-                                            </Button>
-                                          )}
-                                          {canDeleteCourse && (
-                                            <Button
-                                              variant="destructive"
-                                              size="icon"
-                                              className="sm:w-7 sm:h-7 w-7 h-7"
-                                              onClick={() =>
-                                                handleDeleteCourse(course)
-                                              }
-                                              aria-label={t(
-                                                'study:courses.deleteAria',
-                                                { title: course.title }
-                                              )}
-                                            >
-                                              <TrashIcon
-                                                className="w-4 h-4"
-                                                aria-hidden="true"
-                                              />
-                                            </Button>
-                                          )}
-                                        </div>
-
-                                        <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-sky-700 shrink-0">
-                                          <span>
-                                            {prog.studied > 0
-                                              ? t('study:courses.resumeDeck')
-                                              : t('study:courses.openDeck')}
-                                          </span>
-                                          <ArrowRightIcon
-                                            className="w-4 h-4"
-                                            aria-hidden="true"
-                                          />
-                                        </span>
-                                      </div>
-                                    </div>
+                                      course={course}
+                                      borderClass={theme.cardBorder}
+                                      totalCount={prog.total}
+                                      studiedCount={prog.studied}
+                                      canEdit={canEditCourse}
+                                      canDelete={canDeleteCourse}
+                                      onSelect={handleSelectCourseToStudy}
+                                      onEdit={handleOpenEdit}
+                                      onDelete={handleDeleteCourse}
+                                    />
                                   );
                                 })}
                               </div>

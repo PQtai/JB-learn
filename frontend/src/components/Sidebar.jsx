@@ -14,6 +14,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { useTranslation } from 'react-i18next';
+import Modal from './ui/Modal';
 import Button from './ui/Button';
 import LanguageSwitcher from './ui/LanguageSwitcher';
 import { AppLogoSvg } from './ui/SvgIcons';
@@ -314,18 +315,6 @@ function SidebarAccountMenu({
 function AccountProfileModal({ isOpen, onClose, user }) {
   const { t } = useTranslation('common');
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose?.();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen || !user) return null;
 
   const { fullName, displayName, subText, initials } = getAccountDisplayMeta(
@@ -349,71 +338,53 @@ function AccountProfileModal({ isOpen, onClose, user }) {
   ];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('account.profile')}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
-    >
-      <div
-        className="fixed inset-0 bg-slate-900/40 transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div className="relative z-10 w-full sm:max-w-md max-h-[90dvh] bg-white rounded-t-surface sm:rounded-surface border border-slate-200 shadow-sm flex flex-col overflow-hidden animate-popup-in">
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-            {t('account.profile')}
-          </h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onClose}
-            aria-label={t('actions.closeDialog')}
-          >
-            <XMarkIcon className="w-5 h-5" aria-hidden="true" />
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={t('account.profile')}
+      ariaLabel={t('account.profile')}
+      closeAriaLabel={t('actions.closeDialog')}
+      maxWidthClass="sm:max-w-md"
+      responsiveBottomSheet
+      headerClassName="bg-slate-50"
+      bodyClassName="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-4"
+      footer={
+        <div className="w-full flex justify-end">
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            {t('actions.close')}
           </Button>
         </div>
-
-        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 flex-1 min-h-0 overflow-y-auto space-y-4">
-          <div className="p-3.5 rounded-surface bg-slate-50 border border-slate-200 flex items-center">
-            <AccountIdentityRow
-              displayName={displayName}
-              subText={subText}
-              initials={initials}
-              boldName
-            />
-          </div>
-
-          <div className="rounded-surface border border-slate-200 divide-y divide-slate-200 bg-white">
-            {infoRows.map((row) => (
-              <div
-                key={row.label}
-                className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm"
-              >
-                <span className="text-xs font-medium text-slate-500 shrink-0">
-                  {row.label}
-                </span>
-                <span className="text-sm font-medium text-slate-900 truncate text-right tabular-nums">
-                  {row.value}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="px-3.5 py-2.5 rounded-surface border border-slate-200 bg-white">
-            <LanguageSwitcher variant="row" />
-          </div>
-
-          <div className="flex justify-end pt-3 border-t border-slate-200">
-            <Button variant="secondary" onClick={onClose}>
-              {t('actions.close')}
-            </Button>
-          </div>
-        </div>
+      }
+    >
+      <div className="p-3.5 rounded-surface bg-slate-50 border border-slate-200 flex items-center">
+        <AccountIdentityRow
+          displayName={displayName}
+          subText={subText}
+          initials={initials}
+          boldName
+        />
       </div>
-    </div>
+
+      <div className="rounded-surface border border-slate-200 divide-y divide-slate-200 bg-white">
+        {infoRows.map((row) => (
+          <div
+            key={row.label}
+            className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-sm"
+          >
+            <span className="text-xs font-medium text-slate-500 shrink-0">
+              {row.label}
+            </span>
+            <span className="text-sm font-medium text-slate-900 truncate text-right tabular-nums">
+              {row.value}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div className="px-3.5 py-2.5 rounded-surface border border-slate-200 bg-white">
+        <LanguageSwitcher variant="row" />
+      </div>
+    </Modal>
   );
 }
 

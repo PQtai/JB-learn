@@ -128,6 +128,13 @@ export async function createCard(data) {
   });
 }
 
+export async function bulkCreateCards(cards) {
+  return httpRequest('/cards/bulk_create/', {
+    method: 'POST',
+    body: JSON.stringify({ cards }),
+  });
+}
+
 export async function updateCard(id, data) {
   return httpRequest(`/cards/${id}/`, {
     method: 'PATCH',

@@ -23,6 +23,11 @@ import EmptyState from '../ui/EmptyState';
 import { useSystemConfig } from '../../context/useSystemConfig';
 import { useToast } from '../../context/useToast';
 import {
+  readFormDraft,
+  clearFormDraft,
+  useFormDraft,
+} from '../../hooks/useFormDraft';
+import {
   fetchAdminModules,
   updateAdminModule,
 } from '../../services/adminApi';
@@ -184,15 +189,20 @@ function ModuleActionsAccessModalBody({
     parentAllowedSet && !parentAllowedSet.has('guest')
   );
 
-  const [guestAllowed, setGuestAllowed] = useState(() => {
+  const actionsDraftKey = moduleItem?.key
+    ? `jb_admin_mod_actions_draft:${moduleItem.key}`
+    : '';
+  const [savedActionsDraft] = useState(() => readFormDraft(actionsDraftKey));
+
+  const baseGuestAllowed = useMemo(() => {
     if (guestBlockedByParent) return false;
     return (
       !Array.isArray(moduleItem?.allowed_roles) ||
       moduleItem.allowed_roles.includes('guest')
     );
-  });
+  }, [guestBlockedByParent, moduleItem]);
 
-  const [rolePermsMap, setRolePermsMap] = useState(() => {
+  const baseRolePermsMap = useMemo(() => {
     const initialMap = {};
     const moduleAllowedSet = Array.isArray(moduleItem?.allowed_roles)
       ? new Set(moduleItem.allowed_roles)
@@ -211,7 +221,42 @@ function ModuleActionsAccessModalBody({
           : rawPerms;
     });
     return initialMap;
+  }, [editableRoles, moduleItem, actionCodeSet, parentAllowedSet, viewPermCode]);
+
+  const [guestAllowed, setGuestAllowed] = useState(() =>
+    typeof savedActionsDraft?.guestAllowed === 'boolean'
+      ? savedActionsDraft.guestAllowed
+      : baseGuestAllowed
+  );
+
+  const [rolePermsMap, setRolePermsMap] = useState(() =>
+    savedActionsDraft?.rolePermsMap &&
+    typeof savedActionsDraft.rolePermsMap === 'object'
+      ? savedActionsDraft.rolePermsMap
+      : baseRolePermsMap
+  );
+
+  const hasActionsDraft =
+    guestAllowed !== baseGuestAllowed ||
+    JSON.stringify(rolePermsMap) !== JSON.stringify(baseRolePermsMap);
+
+  const actionsDraftValue = useMemo(
+    () => ({ guestAllowed, rolePermsMap }),
+    [guestAllowed, rolePermsMap]
+  );
+
+  useFormDraft({
+    storageKey: actionsDraftKey,
+    value: actionsDraftValue,
+    enabled: Boolean(actionsDraftKey),
+    shouldPersist: hasActionsDraft,
   });
+
+  const handleDiscardActionsDraft = () => {
+    clearFormDraft(actionsDraftKey);
+    setGuestAllowed(baseGuestAllowed);
+    setRolePermsMap(baseRolePermsMap);
+  };
 
   const [searchInput, setSearchInput] = useState('');
   const [viewFilter, setViewFilter] = useState('all');
@@ -616,6 +661,17 @@ function ModuleActionsAccessModalBody({
         </Badge>
 
         <div className="flex items-center gap-2.5 ml-auto">
+          {hasActionsDraft && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={submitting}
+              onClick={handleDiscardActionsDraft}
+            >
+              {t('common:actions.discardDraft')}
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             {t('common:actions.cancel')}
           </Button>
@@ -645,15 +701,51 @@ function ModuleVisibilityAccessModalBody({
     [availableRoles]
   );
 
-  const [scopeMode, setScopeMode] = useState(() =>
-    Array.isArray(moduleItem?.raw_allowed_roles) ? 'custom' : 'all'
-  );
-  const [selectedSlugs, setSelectedSlugs] = useState(() => {
+  const visDraftKey = moduleItem?.key
+    ? `jb_admin_mod_vis_draft:${moduleItem.key}`
+    : '';
+  const [savedVisDraft] = useState(() => readFormDraft(visDraftKey));
+
+  const baseScopeMode = Array.isArray(moduleItem?.raw_allowed_roles)
+    ? 'custom'
+    : 'all';
+  const baseSelectedSlugs = useMemo(() => {
     const initial = Array.isArray(moduleItem?.raw_allowed_roles)
       ? moduleItem.raw_allowed_roles
       : allSubjectSlugs;
     return Array.from(new Set(['admin', ...initial]));
+  }, [moduleItem, allSubjectSlugs]);
+
+  const [scopeMode, setScopeMode] = useState(
+    () => savedVisDraft?.scopeMode || baseScopeMode
+  );
+  const [selectedSlugs, setSelectedSlugs] = useState(() =>
+    Array.isArray(savedVisDraft?.selectedSlugs)
+      ? savedVisDraft.selectedSlugs
+      : baseSelectedSlugs
+  );
+
+  const hasVisDraft =
+    scopeMode !== baseScopeMode ||
+    JSON.stringify(selectedSlugs) !== JSON.stringify(baseSelectedSlugs);
+
+  const visDraftValue = useMemo(
+    () => ({ scopeMode, selectedSlugs }),
+    [scopeMode, selectedSlugs]
+  );
+
+  useFormDraft({
+    storageKey: visDraftKey,
+    value: visDraftValue,
+    enabled: Boolean(visDraftKey),
+    shouldPersist: hasVisDraft,
   });
+
+  const handleDiscardVisDraft = () => {
+    clearFormDraft(visDraftKey);
+    setScopeMode(baseScopeMode);
+    setSelectedSlugs(baseSelectedSlugs);
+  };
   const [searchInput, setSearchInput] = useState('');
   const [viewFilter, setViewFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -964,6 +1056,17 @@ function ModuleVisibilityAccessModalBody({
         </Badge>
 
         <div className="flex items-center gap-2.5 ml-auto">
+          {hasVisDraft && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={submitting}
+              onClick={handleDiscardVisDraft}
+            >
+              {t('common:actions.discardDraft')}
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             {t('common:actions.cancel')}
           </Button>
@@ -1250,6 +1353,8 @@ export default function AdminModulesTab({
     setBusyKey(mod.key);
     try {
       const res = await updateAdminModule(mod.key, payload);
+      clearFormDraft(`jb_admin_mod_actions_draft:${mod.key}`);
+      clearFormDraft(`jb_admin_mod_vis_draft:${mod.key}`);
       applyServerPayload(res);
       await Promise.all([refreshSystemConfig?.(), refreshCurrentUser?.()]);
       setRoleAccessTargetKey(null);

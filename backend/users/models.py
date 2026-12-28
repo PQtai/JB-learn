@@ -7,13 +7,18 @@ from django.db import models
 from .rbac import (
     ALL_PERMISSION_CODES,
     BUILTIN_ROLES_BY_SLUG,
-    DEFAULT_PRIMARY_COLOR,
     check_permission_code,
     get_roles_cache_map,
     invalidate_appearance_cache,
     invalidate_modules_cache,
     invalidate_roles_cache,
     normalize_permission_codes,
+)
+from .theme_utils import (
+    DEFAULT_BACKGROUND_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    SEASON_THEME_CHOICES,
+    VALID_SEASON_THEMES,
 )
 
 
@@ -320,6 +325,25 @@ class AppSystemConfig(models.Model):
         default=DEFAULT_PRIMARY_COLOR,
         verbose_name="Màu chủ đạo",
     )
+    background_color = models.CharField(
+        max_length=7,
+        default=DEFAULT_BACKGROUND_COLOR,
+        verbose_name="Màu nền",
+    )
+    season_theme = models.CharField(
+        max_length=16,
+        choices=SEASON_THEME_CHOICES,
+        default="default",
+        verbose_name="Chủ đề theo mùa",
+    )
+    auto_season_enabled = models.BooleanField(
+        default=False,
+        verbose_name="Tự động chuyển theo mùa",
+    )
+    seasonal_effects_enabled = models.BooleanField(
+        default=False,
+        verbose_name="Hiệu ứng theo mùa",
+    )
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -339,6 +363,9 @@ class AppSystemConfig(models.Model):
 
     def save(self, *args, **kwargs):
         self.primary_color = (self.primary_color or DEFAULT_PRIMARY_COLOR).strip().upper()
+        self.background_color = (self.background_color or DEFAULT_BACKGROUND_COLOR).strip().upper()
+        normalized_season = str(self.season_theme or "default").strip().lower()
+        self.season_theme = normalized_season if normalized_season in VALID_SEASON_THEMES else "default"
         super().save(*args, **kwargs)
         invalidate_appearance_cache()
 

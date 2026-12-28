@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from typing import Any, Optional
 
 from django.core.cache import cache
@@ -8,11 +7,17 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 from rest_framework.exceptions import PermissionDenied
 
+from .theme_utils import (
+    DEFAULT_BACKGROUND_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    HEX_COLOR_RE,
+    VALID_SEASON_THEMES,
+    resolve_effective_season,
+)
+
 ROLES_CACHE_KEY = "jb_rbac_roles_map_v2"
 MODULES_CACHE_KEY = "jb_app_modules_state_v2"
-APPEARANCE_CACHE_KEY = "jb_system_appearance_v1"
-DEFAULT_PRIMARY_COLOR = "#0369A1"
-HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+APPEARANCE_CACHE_KEY = "jb_system_appearance_v2"
 CACHE_TTL_SECONDS = 300
 
 # 1. Granular Module -> Actions Catalog (Single Source of Truth)
@@ -440,13 +445,25 @@ def invalidate_appearance_cache() -> None:
 def get_system_appearance() -> dict[str, Any]:
     cached = cache.get(APPEARANCE_CACHE_KEY)
     if cached is not None:
-        return cached
+        return {
+            **cached,
+            "effective_season": resolve_effective_season(
+                cached.get("season_theme", "default"),
+                bool(cached.get("auto_season_enabled", False)),
+            ),
+        }
 
     from .models import AppSystemConfig
 
     payload: dict[str, Any] = {
         "primary_color": DEFAULT_PRIMARY_COLOR,
         "default_primary_color": DEFAULT_PRIMARY_COLOR,
+        "background_color": DEFAULT_BACKGROUND_COLOR,
+        "default_background_color": DEFAULT_BACKGROUND_COLOR,
+        "season_theme": "default",
+        "effective_season": resolve_effective_season("default", False),
+        "auto_season_enabled": False,
+        "seasonal_effects_enabled": False,
         "updated_at": None,
         "updated_by_username": "",
     }
@@ -457,12 +474,29 @@ def get_system_appearance() -> dict[str, Any]:
             .first()
         )
         if cfg is not None:
-            raw_color = str(cfg.primary_color or "").strip().upper()
+            raw_primary = str(cfg.primary_color or "").strip().upper()
+            raw_bg = str(cfg.background_color or "").strip().upper()
+            season_theme = (
+                cfg.season_theme
+                if cfg.season_theme in VALID_SEASON_THEMES
+                else "default"
+            )
+            auto_season_enabled = bool(cfg.auto_season_enabled)
             payload = {
-                "primary_color": raw_color
-                if HEX_COLOR_RE.match(raw_color)
+                "primary_color": raw_primary
+                if HEX_COLOR_RE.match(raw_primary)
                 else DEFAULT_PRIMARY_COLOR,
                 "default_primary_color": DEFAULT_PRIMARY_COLOR,
+                "background_color": raw_bg
+                if HEX_COLOR_RE.match(raw_bg)
+                else DEFAULT_BACKGROUND_COLOR,
+                "default_background_color": DEFAULT_BACKGROUND_COLOR,
+                "season_theme": season_theme,
+                "effective_season": resolve_effective_season(
+                    season_theme, auto_season_enabled
+                ),
+                "auto_season_enabled": auto_season_enabled,
+                "seasonal_effects_enabled": bool(cfg.seasonal_effects_enabled),
                 "updated_at": cfg.updated_at.isoformat() if cfg.updated_at else None,
                 "updated_by_username": (
                     cfg.updated_by.username if cfg.updated_by else ""

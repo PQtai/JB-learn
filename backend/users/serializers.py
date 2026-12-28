@@ -11,7 +11,6 @@ from .models import AdminAuditLog, AppModuleConfig, Role
 from .rbac import (
     ACCEPTED_PERMISSION_INPUT_SET,
     ALL_PERMISSION_CODES,
-    HEX_COLOR_RE,
     MODULE_CATALOG_BY_KEY,
     ROLE_SCOPED_KEY_SET,
     ROLE_SCOPED_KEYS,
@@ -19,6 +18,13 @@ from .rbac import (
     get_role_visible_modules,
     normalize_permission_codes,
     sync_role_visible_modules,
+)
+from .theme_utils import (
+    DEFAULT_BACKGROUND_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    HEX_COLOR_RE,
+    SEASON_THEME_CHOICES,
+    validate_theme_colors,
 )
 
 User = get_user_model()
@@ -415,9 +421,20 @@ class AdminAuditLogSerializer(serializers.ModelSerializer):
 class SystemAppearanceSerializer(serializers.Serializer):
     primary_color = serializers.CharField(
         max_length=7,
-        required=True,
+        required=False,
         allow_blank=False,
     )
+    background_color = serializers.CharField(
+        max_length=7,
+        required=False,
+        allow_blank=False,
+    )
+    season_theme = serializers.ChoiceField(
+        choices=SEASON_THEME_CHOICES,
+        required=False,
+    )
+    auto_season_enabled = serializers.BooleanField(required=False)
+    seasonal_effects_enabled = serializers.BooleanField(required=False)
 
     def validate_primary_color(self, value: str) -> str:
         cleaned = str(value or "").strip().upper()
@@ -426,3 +443,30 @@ class SystemAppearanceSerializer(serializers.Serializer):
                 _("Mã màu chủ đạo phải theo định dạng hex 6 ký tự (ví dụ #0369A1).")
             )
         return cleaned
+
+    def validate_background_color(self, value: str) -> str:
+        cleaned = str(value or "").strip().upper()
+        if not HEX_COLOR_RE.match(cleaned):
+            raise serializers.ValidationError(
+                _("Mã màu nền phải theo định dạng hex 6 ký tự (ví dụ #F8FAFC).")
+            )
+        return cleaned
+
+    def validate(self, attrs: dict) -> dict:
+        current_primary = str(
+            self.context.get("current_primary") or DEFAULT_PRIMARY_COLOR
+        ).strip().upper()
+        current_background = str(
+            self.context.get("current_background") or DEFAULT_BACKGROUND_COLOR
+        ).strip().upper()
+
+        primary = attrs.get("primary_color", current_primary)
+        background = attrs.get("background_color", current_background)
+
+        errors = validate_theme_colors(primary, background)
+        if errors:
+            grouped: dict[str, list[str]] = {}
+            for err in errors:
+                grouped.setdefault(err["field"], []).append(err["message"])
+            raise serializers.ValidationError(grouped)
+        return attrs

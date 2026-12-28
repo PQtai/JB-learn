@@ -450,3 +450,25 @@ class CardReviewInputSerializer(serializers.Serializer):
         except ValueError as exc:
             raise serializers.ValidationError(str(exc))
 
+
+class CardBulkCreateSerializer(serializers.Serializer):
+    cards = serializers.ListField(
+        child=serializers.DictField(),
+        allow_empty=False,
+        max_length=200,
+    )
+
+    def validate_cards(self, items: list[dict]) -> list[CardSerializer]:
+        item_serializers: list[CardSerializer] = []
+        row_errors: list[dict] = []
+        for idx, item in enumerate(items, start=1):
+            item_serializer = CardSerializer(data=item, context=self.context)
+            if item_serializer.is_valid():
+                item_serializers.append(item_serializer)
+            else:
+                row_errors.append({"row": idx, "errors": item_serializer.errors})
+        if row_errors:
+            raise serializers.ValidationError(row_errors)
+        return item_serializers
+
+

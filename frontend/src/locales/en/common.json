@@ -33,6 +33,7 @@
     "saveChanges": "Save changes",
     "saving": "Saving...",
     "cancel": "Cancel",
+    "discardDraft": "Discard draft",
     "close": "Close",
     "closeDialog": "Close dialog",
     "closeWindow": "Close window",

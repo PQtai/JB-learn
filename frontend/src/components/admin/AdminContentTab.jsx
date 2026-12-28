@@ -20,6 +20,11 @@ import Skeleton from '../ui/Skeleton';
 import EmptyState from '../ui/EmptyState';
 import { useToast } from '../../context/useToast';
 import {
+  readFormDraft,
+  clearFormDraft,
+  useFormDraft,
+} from '../../hooks/useFormDraft';
+import {
   JLPT_LEVELS,
   getCardTypeLabel,
   getCardTypeOptions,
@@ -210,32 +215,121 @@ function OwnershipVisibilityRow({
 function CourseAdminModal({ isOpen, onClose, editingCourse, onSaved }) {
   const { t } = useTranslation(['admin', 'study', 'common']);
   const isEditing = Boolean(editingCourse);
-  const [contentLang, setContentLang] = useState('vi');
-  const [title, setTitle] = useState(
-    editingCourse?.source_values?.title ?? editingCourse?.title ?? ''
+  const draftKey = editingCourse?.id
+    ? `jb_admin_course_draft:edit:${editingCourse.id}`
+    : 'jb_admin_course_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const baseTitle =
+    editingCourse?.source_values?.title ?? editingCourse?.title ?? '';
+  const baseDesc =
+    editingCourse?.source_values?.description ??
+    editingCourse?.description ??
+    '';
+  const baseEnTitle = editingCourse?.translations?.en?.title || '';
+  const baseEnDesc = editingCourse?.translations?.en?.description || '';
+  const baseLevel = editingCourse?.level || 'N3';
+  const baseCardType = editingCourse?.card_type || 'grammar';
+  const baseAsSystem = editingCourse ? editingCourse.created_by === null : true;
+  const baseIsPublic = editingCourse ? Boolean(editingCourse.is_public) : true;
+
+  const [contentLang, setContentLang] = useState(
+    () => savedDraft?.contentLang || 'vi'
   );
-  const [description, setDescription] = useState(
-    editingCourse?.source_values?.description ?? editingCourse?.description ?? ''
+  const [title, setTitle] = useState(() =>
+    savedDraft?.title !== undefined ? savedDraft.title : baseTitle
   );
-  const [enTitle, setEnTitle] = useState(
-    editingCourse?.translations?.en?.title || ''
+  const [description, setDescription] = useState(() =>
+    savedDraft?.description !== undefined ? savedDraft.description : baseDesc
   );
-  const [enDescription, setEnDescription] = useState(
-    editingCourse?.translations?.en?.description || ''
+  const [enTitle, setEnTitle] = useState(() =>
+    savedDraft?.enTitle !== undefined ? savedDraft.enTitle : baseEnTitle
   );
-  const [level, setLevel] = useState(editingCourse?.level || 'N3');
+  const [enDescription, setEnDescription] = useState(() =>
+    savedDraft?.enDescription !== undefined
+      ? savedDraft.enDescription
+      : baseEnDesc
+  );
+  const [level, setLevel] = useState(() => savedDraft?.level || baseLevel);
   const [cardType, setCardType] = useState(
-    editingCourse?.card_type || 'grammar'
+    () => savedDraft?.cardType || baseCardType
   );
-  const [asSystem, setAsSystem] = useState(
-    editingCourse ? editingCourse.created_by === null : true
+  const [asSystem, setAsSystem] = useState(() =>
+    typeof savedDraft?.asSystem === 'boolean'
+      ? savedDraft.asSystem
+      : baseAsSystem
   );
-  const [isPublic, setIsPublic] = useState(
-    editingCourse ? Boolean(editingCourse.is_public) : true
+  const [isPublic, setIsPublic] = useState(() =>
+    typeof savedDraft?.isPublic === 'boolean'
+      ? savedDraft.isPublic
+      : baseIsPublic
   );
   const [titleError, setTitleError] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasDraft = isEditing
+    ? title !== baseTitle ||
+      description !== baseDesc ||
+      enTitle !== baseEnTitle ||
+      enDescription !== baseEnDesc ||
+      level !== baseLevel ||
+      cardType !== baseCardType ||
+      asSystem !== baseAsSystem ||
+      isPublic !== baseIsPublic
+    : Boolean(
+        title.trim() ||
+          description.trim() ||
+          enTitle.trim() ||
+          enDescription.trim()
+      );
+
+  const draftValue = useMemo(
+    () => ({
+      contentLang,
+      title,
+      description,
+      enTitle,
+      enDescription,
+      level,
+      cardType,
+      asSystem,
+      isPublic,
+    }),
+    [
+      contentLang,
+      title,
+      description,
+      enTitle,
+      enDescription,
+      level,
+      cardType,
+      asSystem,
+      isPublic,
+    ]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftValue,
+    enabled: isOpen,
+    shouldPersist: hasDraft,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setContentLang('vi');
+    setTitle(baseTitle);
+    setDescription(baseDesc);
+    setEnTitle(baseEnTitle);
+    setEnDescription(baseEnDesc);
+    setLevel(baseLevel);
+    setCardType(baseCardType);
+    setAsSystem(baseAsSystem);
+    setIsPublic(baseIsPublic);
+    setTitleError('');
+    setFormError('');
+  };
 
   const cardTypeOptions = getCardTypeOptions();
 
@@ -267,6 +361,7 @@ function CourseAdminModal({ isOpen, onClose, editingCourse, onSaved }) {
       const saved = isEditing
         ? await updateAdminCourse(editingCourse.id, payload)
         : await createAdminCourse(payload);
+      clearFormDraft(draftKey);
       onSaved?.(saved, isEditing);
       onClose?.();
     } catch (err) {
@@ -428,17 +523,32 @@ function CourseAdminModal({ isOpen, onClose, editingCourse, onSaved }) {
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting
-              ? t('common:actions.saving')
-              : isEditing
-                ? t('common:actions.saveChanges')
-                : t('admin:content.courseModal.submitCreate')}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
+          <div>
+            {hasDraft && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onClick={handleDiscardDraft}
+              >
+                {t('common:actions.discardDraft')}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-3 ml-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('common:actions.saveChanges')
+                  : t('admin:content.courseModal.submitCreate')}
+            </Button>
+          </div>
         </div>
       </form>
     </AdminModalShell>
@@ -454,51 +564,191 @@ function CardAdminModal({
 }) {
   const { t } = useTranslation(['admin', 'study', 'common']);
   const isEditing = Boolean(editingCard);
-  const [contentLang, setContentLang] = useState('vi');
-  const [asSystem, setAsSystem] = useState(
-    editingCard ? editingCard.created_by === null : true
+  const draftKey = editingCard?.id
+    ? `jb_admin_card_draft:edit:${editingCard.id}`
+    : 'jb_admin_card_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const baseAsSystem = editingCard ? editingCard.created_by === null : true;
+  const baseIsPublic = editingCard ? Boolean(editingCard.is_public) : true;
+  const baseCardType = editingCard?.card_type || 'grammar';
+  const baseLevel = editingCard?.level || 'N3';
+  const baseLesson =
+    editingCard?.lesson || t('admin:content.cardModal.defaultLesson');
+  const baseCourseId = editingCard?.course ? String(editingCard.course) : '';
+  const baseFrontText = editingCard?.front_text || '';
+  const baseMeaning =
+    editingCard?.source_values?.meaning ?? editingCard?.meaning ?? '';
+  const baseConjugation =
+    editingCard?.source_values?.conjugation ?? editingCard?.conjugation ?? '';
+  const baseUsageNotes =
+    editingCard?.source_values?.usage_notes ?? editingCard?.usage_notes ?? '';
+  const baseExamples =
+    editingCard?.source_values?.examples ?? editingCard?.examples ?? '';
+  const baseEnMeaning = editingCard?.translations?.en?.meaning || '';
+  const baseEnConjugation = editingCard?.translations?.en?.conjugation || '';
+  const baseEnUsageNotes = editingCard?.translations?.en?.usage_notes || '';
+  const baseEnExamples = editingCard?.translations?.en?.examples || '';
+
+  const [contentLang, setContentLang] = useState(
+    () => savedDraft?.contentLang || 'vi'
   );
-  const [isPublic, setIsPublic] = useState(
-    editingCard ? Boolean(editingCard.is_public) : true
+  const [asSystem, setAsSystem] = useState(() =>
+    typeof savedDraft?.asSystem === 'boolean'
+      ? savedDraft.asSystem
+      : baseAsSystem
+  );
+  const [isPublic, setIsPublic] = useState(() =>
+    typeof savedDraft?.isPublic === 'boolean'
+      ? savedDraft.isPublic
+      : baseIsPublic
   );
   const [cardType, setCardType] = useState(
-    editingCard?.card_type || 'grammar'
+    () => savedDraft?.cardType || baseCardType
   );
-  const [level, setLevel] = useState(editingCard?.level || 'N3');
-  const [lesson, setLesson] = useState(
-    editingCard?.lesson || t('admin:content.cardModal.defaultLesson')
+  const [level, setLevel] = useState(() => savedDraft?.level || baseLevel);
+  const [lesson, setLesson] = useState(() =>
+    savedDraft?.lesson !== undefined ? savedDraft.lesson : baseLesson
   );
-  const [courseId, setCourseId] = useState(
-    editingCard?.course ? String(editingCard.course) : ''
+  const [courseId, setCourseId] = useState(() =>
+    savedDraft?.courseId !== undefined ? savedDraft.courseId : baseCourseId
   );
-  const [frontText, setFrontText] = useState(editingCard?.front_text || '');
-  const [meaning, setMeaning] = useState(
-    editingCard?.source_values?.meaning ?? editingCard?.meaning ?? ''
+  const [frontText, setFrontText] = useState(() =>
+    savedDraft?.frontText !== undefined ? savedDraft.frontText : baseFrontText
   );
-  const [conjugation, setConjugation] = useState(
-    editingCard?.source_values?.conjugation ?? editingCard?.conjugation ?? ''
+  const [meaning, setMeaning] = useState(() =>
+    savedDraft?.meaning !== undefined ? savedDraft.meaning : baseMeaning
   );
-  const [usageNotes, setUsageNotes] = useState(
-    editingCard?.source_values?.usage_notes ?? editingCard?.usage_notes ?? ''
+  const [conjugation, setConjugation] = useState(() =>
+    savedDraft?.conjugation !== undefined
+      ? savedDraft.conjugation
+      : baseConjugation
   );
-  const [examples, setExamples] = useState(
-    editingCard?.source_values?.examples ?? editingCard?.examples ?? ''
+  const [usageNotes, setUsageNotes] = useState(() =>
+    savedDraft?.usageNotes !== undefined
+      ? savedDraft.usageNotes
+      : baseUsageNotes
   );
-  const [enMeaning, setEnMeaning] = useState(
-    editingCard?.translations?.en?.meaning || ''
+  const [examples, setExamples] = useState(() =>
+    savedDraft?.examples !== undefined ? savedDraft.examples : baseExamples
   );
-  const [enConjugation, setEnConjugation] = useState(
-    editingCard?.translations?.en?.conjugation || ''
+  const [enMeaning, setEnMeaning] = useState(() =>
+    savedDraft?.enMeaning !== undefined ? savedDraft.enMeaning : baseEnMeaning
   );
-  const [enUsageNotes, setEnUsageNotes] = useState(
-    editingCard?.translations?.en?.usage_notes || ''
+  const [enConjugation, setEnConjugation] = useState(() =>
+    savedDraft?.enConjugation !== undefined
+      ? savedDraft.enConjugation
+      : baseEnConjugation
   );
-  const [enExamples, setEnExamples] = useState(
-    editingCard?.translations?.en?.examples || ''
+  const [enUsageNotes, setEnUsageNotes] = useState(() =>
+    savedDraft?.enUsageNotes !== undefined
+      ? savedDraft.enUsageNotes
+      : baseEnUsageNotes
+  );
+  const [enExamples, setEnExamples] = useState(() =>
+    savedDraft?.enExamples !== undefined
+      ? savedDraft.enExamples
+      : baseEnExamples
   );
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasDraft = isEditing
+    ? asSystem !== baseAsSystem ||
+      isPublic !== baseIsPublic ||
+      cardType !== baseCardType ||
+      level !== baseLevel ||
+      lesson !== baseLesson ||
+      courseId !== baseCourseId ||
+      frontText !== baseFrontText ||
+      meaning !== baseMeaning ||
+      conjugation !== baseConjugation ||
+      usageNotes !== baseUsageNotes ||
+      examples !== baseExamples ||
+      enMeaning !== baseEnMeaning ||
+      enConjugation !== baseEnConjugation ||
+      enUsageNotes !== baseEnUsageNotes ||
+      enExamples !== baseEnExamples
+    : Boolean(
+        frontText.trim() ||
+          meaning.trim() ||
+          conjugation.trim() ||
+          usageNotes.trim() ||
+          examples.trim() ||
+          enMeaning.trim() ||
+          enConjugation.trim() ||
+          enUsageNotes.trim() ||
+          enExamples.trim()
+      );
+
+  const draftValue = useMemo(
+    () => ({
+      contentLang,
+      asSystem,
+      isPublic,
+      cardType,
+      level,
+      lesson,
+      courseId,
+      frontText,
+      meaning,
+      conjugation,
+      usageNotes,
+      examples,
+      enMeaning,
+      enConjugation,
+      enUsageNotes,
+      enExamples,
+    }),
+    [
+      contentLang,
+      asSystem,
+      isPublic,
+      cardType,
+      level,
+      lesson,
+      courseId,
+      frontText,
+      meaning,
+      conjugation,
+      usageNotes,
+      examples,
+      enMeaning,
+      enConjugation,
+      enUsageNotes,
+      enExamples,
+    ]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftValue,
+    enabled: isOpen,
+    shouldPersist: hasDraft,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setContentLang('vi');
+    setAsSystem(baseAsSystem);
+    setIsPublic(baseIsPublic);
+    setCardType(baseCardType);
+    setLevel(baseLevel);
+    setLesson(baseLesson);
+    setCourseId(baseCourseId);
+    setFrontText(baseFrontText);
+    setMeaning(baseMeaning);
+    setConjugation(baseConjugation);
+    setUsageNotes(baseUsageNotes);
+    setExamples(baseExamples);
+    setEnMeaning(baseEnMeaning);
+    setEnConjugation(baseEnConjugation);
+    setEnUsageNotes(baseEnUsageNotes);
+    setEnExamples(baseEnExamples);
+    setErrors({});
+    setFormError('');
+  };
 
   const cardTypeOptions = getCardTypeOptions();
 
@@ -547,6 +797,7 @@ function CardAdminModal({
       const saved = isEditing
         ? await updateAdminCard(editingCard.id, payload)
         : await createAdminCard(payload);
+      clearFormDraft(draftKey);
       onSaved?.(saved, isEditing);
       onClose?.();
     } catch (err) {
@@ -832,17 +1083,32 @@ function CardAdminModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting
-              ? t('common:actions.saving')
-              : isEditing
-                ? t('common:actions.saveChanges')
-                : t('admin:content.cardModal.submitCreate')}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
+          <div>
+            {hasDraft && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onClick={handleDiscardDraft}
+              >
+                {t('common:actions.discardDraft')}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-3 ml-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('common:actions.saveChanges')
+                  : t('admin:content.cardModal.submitCreate')}
+            </Button>
+          </div>
         </div>
       </form>
     </AdminModalShell>
@@ -852,40 +1118,12 @@ function CardAdminModal({
 function VideoAdminModal({ isOpen, onClose, editingVideo, onSaved }) {
   const { t } = useTranslation(['admin', 'shadowing', 'common']);
   const isEditing = Boolean(editingVideo);
-  const [contentLang, setContentLang] = useState('vi');
-  const [asSystem, setAsSystem] = useState(
-    editingVideo ? editingVideo.created_by === null : true
-  );
-  const [isPublic, setIsPublic] = useState(
-    editingVideo ? Boolean(editingVideo.is_public) : true
-  );
-  const [title, setTitle] = useState(
-    editingVideo?.source_values?.title ?? editingVideo?.title ?? ''
-  );
-  const [description, setDescription] = useState(
-    editingVideo?.source_values?.description ?? editingVideo?.description ?? ''
-  );
-  const [enTitle, setEnTitle] = useState(
-    editingVideo?.translations?.en?.title || ''
-  );
-  const [enDescription, setEnDescription] = useState(
-    editingVideo?.translations?.en?.description || ''
-  );
-  const [topic, setTopic] = useState(editingVideo?.topic || 'conversation');
-  const [level, setLevel] = useState(editingVideo?.level || 'N3');
-  const [mediaSource, setMediaSource] = useState(
-    editingVideo?.media_source || 'youtube'
-  );
-  const [youtubeUrl, setYoutubeUrl] = useState(
-    editingVideo?.youtube_url || ''
-  );
-  const [mediaFile, setMediaFile] = useState(null);
-  const [durationSeconds, setDurationSeconds] = useState(
-    editingVideo?.duration_seconds
-      ? String(editingVideo.duration_seconds)
-      : '60'
-  );
-  const [segments, setSegments] = useState(() => {
+  const draftKey = editingVideo?.id
+    ? `jb_admin_video_draft:edit:${editingVideo.id}`
+    : 'jb_admin_video_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const buildBaseSegments = () => {
     const sourceSegments = editingVideo?.source_values?.segments || {};
     const enSegments = editingVideo?.translations?.en?.segments || {};
     if (
@@ -918,10 +1156,157 @@ function VideoAdminModal({ isOpen, onClose, editingVideo, onSaved }) {
         words: [],
       },
     ];
-  });
+  };
+
+  const baseAsSystem = editingVideo ? editingVideo.created_by === null : true;
+  const baseIsPublic = editingVideo ? Boolean(editingVideo.is_public) : true;
+  const baseTitle =
+    editingVideo?.source_values?.title ?? editingVideo?.title ?? '';
+  const baseDesc =
+    editingVideo?.source_values?.description ?? editingVideo?.description ?? '';
+  const baseEnTitle = editingVideo?.translations?.en?.title || '';
+  const baseEnDesc = editingVideo?.translations?.en?.description || '';
+  const baseTopic = editingVideo?.topic || 'conversation';
+  const baseLevel = editingVideo?.level || 'N3';
+  const baseMediaSource = editingVideo?.media_source || 'youtube';
+  const baseYoutubeUrl = editingVideo?.youtube_url || '';
+  const baseDuration = editingVideo?.duration_seconds
+    ? String(editingVideo.duration_seconds)
+    : '60';
+
+  const [contentLang, setContentLang] = useState(
+    () => savedDraft?.contentLang || 'vi'
+  );
+  const [asSystem, setAsSystem] = useState(() =>
+    typeof savedDraft?.asSystem === 'boolean'
+      ? savedDraft.asSystem
+      : baseAsSystem
+  );
+  const [isPublic, setIsPublic] = useState(() =>
+    typeof savedDraft?.isPublic === 'boolean'
+      ? savedDraft.isPublic
+      : baseIsPublic
+  );
+  const [title, setTitle] = useState(() =>
+    savedDraft?.title !== undefined ? savedDraft.title : baseTitle
+  );
+  const [description, setDescription] = useState(() =>
+    savedDraft?.description !== undefined ? savedDraft.description : baseDesc
+  );
+  const [enTitle, setEnTitle] = useState(() =>
+    savedDraft?.enTitle !== undefined ? savedDraft.enTitle : baseEnTitle
+  );
+  const [enDescription, setEnDescription] = useState(() =>
+    savedDraft?.enDescription !== undefined
+      ? savedDraft.enDescription
+      : baseEnDesc
+  );
+  const [topic, setTopic] = useState(() => savedDraft?.topic || baseTopic);
+  const [level, setLevel] = useState(() => savedDraft?.level || baseLevel);
+  const [mediaSource, setMediaSource] = useState(
+    () => savedDraft?.mediaSource || baseMediaSource
+  );
+  const [youtubeUrl, setYoutubeUrl] = useState(() =>
+    savedDraft?.youtubeUrl !== undefined
+      ? savedDraft.youtubeUrl
+      : baseYoutubeUrl
+  );
+  const [mediaFile, setMediaFile] = useState(null);
+  const [durationSeconds, setDurationSeconds] = useState(() =>
+    savedDraft?.durationSeconds !== undefined
+      ? savedDraft.durationSeconds
+      : baseDuration
+  );
+  const [segments, setSegments] = useState(() =>
+    Array.isArray(savedDraft?.segments) && savedDraft.segments.length > 0
+      ? savedDraft.segments
+      : buildBaseSegments()
+  );
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasDraft = isEditing
+    ? asSystem !== baseAsSystem ||
+      isPublic !== baseIsPublic ||
+      title !== baseTitle ||
+      description !== baseDesc ||
+      enTitle !== baseEnTitle ||
+      enDescription !== baseEnDesc ||
+      topic !== baseTopic ||
+      level !== baseLevel ||
+      mediaSource !== baseMediaSource ||
+      youtubeUrl !== baseYoutubeUrl ||
+      durationSeconds !== baseDuration ||
+      JSON.stringify(segments) !== JSON.stringify(buildBaseSegments())
+    : Boolean(
+        title.trim() ||
+          description.trim() ||
+          enTitle.trim() ||
+          enDescription.trim() ||
+          youtubeUrl.trim() ||
+          segments.some((s) => s.text?.trim() || s.meaning?.trim())
+      );
+
+  const draftValue = useMemo(
+    () => ({
+      contentLang,
+      asSystem,
+      isPublic,
+      title,
+      description,
+      enTitle,
+      enDescription,
+      topic,
+      level,
+      mediaSource,
+      youtubeUrl,
+      durationSeconds,
+      segments,
+    }),
+    [
+      contentLang,
+      asSystem,
+      isPublic,
+      title,
+      description,
+      enTitle,
+      enDescription,
+      topic,
+      level,
+      mediaSource,
+      youtubeUrl,
+      durationSeconds,
+      segments,
+    ]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftValue,
+    enabled: isOpen,
+    shouldPersist: hasDraft,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setContentLang('vi');
+    setAsSystem(baseAsSystem);
+    setIsPublic(baseIsPublic);
+    setTitle(baseTitle);
+    setDescription(baseDesc);
+    setEnTitle(baseEnTitle);
+    setEnDescription(baseEnDesc);
+    setTopic(baseTopic);
+    setLevel(baseLevel);
+    setMediaSource(baseMediaSource);
+    setYoutubeUrl(baseYoutubeUrl);
+    setMediaFile(null);
+    setDurationSeconds(baseDuration);
+    setSegments(buildBaseSegments());
+    setErrors({});
+    setFormError('');
+  };
 
   const topicOptions = getShadowingTopicOptions();
 
@@ -1056,6 +1441,7 @@ function VideoAdminModal({ isOpen, onClose, editingVideo, onSaved }) {
       const saved = isEditing
         ? await updateAdminVideo(editingVideo.id, body)
         : await createAdminVideo(body);
+      clearFormDraft(draftKey);
       onSaved?.(saved, isEditing);
       onClose?.();
     } catch (err) {
@@ -1449,17 +1835,32 @@ function VideoAdminModal({ isOpen, onClose, editingVideo, onSaved }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting
-              ? t('common:actions.saving')
-              : isEditing
-                ? t('common:actions.saveChanges')
-                : t('admin:content.videoModal.submitCreate')}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
+          <div>
+            {hasDraft && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onClick={handleDiscardDraft}
+              >
+                {t('common:actions.discardDraft')}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-3 ml-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('common:actions.saveChanges')
+                  : t('admin:content.videoModal.submitCreate')}
+            </Button>
+          </div>
         </div>
       </form>
     </AdminModalShell>

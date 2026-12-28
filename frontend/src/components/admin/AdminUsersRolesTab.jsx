@@ -25,6 +25,11 @@ import Skeleton from '../ui/Skeleton';
 import EmptyState from '../ui/EmptyState';
 import { useSystemConfig } from '../../context/useSystemConfig';
 import { useToast } from '../../context/useToast';
+import {
+  readFormDraft,
+  clearFormDraft,
+  useFormDraft,
+} from '../../hooks/useFormDraft';
 import { formatNumber } from '../../utils/formatters';
 import {
   getRoleLabel,
@@ -134,20 +139,81 @@ function UserFormModal({
   const canChangeActive = !isSelf && (!isEditing || canLockUser);
   const canChangePassword = !isEditing || canResetPassword;
 
-  const [username, setUsername] = useState(editingUser?.username || '');
-  const [email, setEmail] = useState(editingUser?.email || '');
-  const [firstName, setFirstName] = useState(editingUser?.first_name || '');
-  const [lastName, setLastName] = useState(editingUser?.last_name || '');
+  const draftKey = editingUser?.id
+    ? `jb_admin_user_draft:edit:${editingUser.id}`
+    : 'jb_admin_user_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const baseUsername = editingUser?.username || '';
+  const baseEmail = editingUser?.email || '';
+  const baseFirstName = editingUser?.first_name || '';
+  const baseLastName = editingUser?.last_name || '';
+  const baseRoleSlug = editingUser?.role_slug || 'learner';
+  const baseIsActive = editingUser ? Boolean(editingUser.is_active) : true;
+
+  const [username, setUsername] = useState(() =>
+    savedDraft?.username !== undefined ? savedDraft.username : baseUsername
+  );
+  const [email, setEmail] = useState(() =>
+    savedDraft?.email !== undefined ? savedDraft.email : baseEmail
+  );
+  const [firstName, setFirstName] = useState(() =>
+    savedDraft?.firstName !== undefined ? savedDraft.firstName : baseFirstName
+  );
+  const [lastName, setLastName] = useState(() =>
+    savedDraft?.lastName !== undefined ? savedDraft.lastName : baseLastName
+  );
   const [roleSlug, setRoleSlug] = useState(
-    editingUser?.role_slug || 'learner'
+    () => savedDraft?.roleSlug || baseRoleSlug
   );
   const [password, setPassword] = useState('');
-  const [isActive, setIsActive] = useState(
-    editingUser ? Boolean(editingUser.is_active) : true
+  const [isActive, setIsActive] = useState(() =>
+    typeof savedDraft?.isActive === 'boolean'
+      ? savedDraft.isActive
+      : baseIsActive
   );
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasDraft = isEditing
+    ? username !== baseUsername ||
+      email !== baseEmail ||
+      firstName !== baseFirstName ||
+      lastName !== baseLastName ||
+      roleSlug !== baseRoleSlug ||
+      isActive !== baseIsActive
+    : Boolean(
+        username.trim() ||
+          email.trim() ||
+          firstName.trim() ||
+          lastName.trim()
+      );
+
+  // Never persist passwords in localStorage draft
+  const draftValue = useMemo(
+    () => ({ username, email, firstName, lastName, roleSlug, isActive }),
+    [username, email, firstName, lastName, roleSlug, isActive]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftValue,
+    enabled: isOpen,
+    shouldPersist: hasDraft,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setUsername(baseUsername);
+    setEmail(baseEmail);
+    setFirstName(baseFirstName);
+    setLastName(baseLastName);
+    setRoleSlug(baseRoleSlug);
+    setIsActive(baseIsActive);
+    setErrors({});
+    setFormError('');
+  };
 
   const roleOptions = roles
     .filter((r) => canTouchAdminRole || r.slug !== 'admin')
@@ -200,6 +266,7 @@ function UserFormModal({
         ? await updateAdminUser(editingUser.id, payload)
         : await createAdminUser(payload);
 
+      clearFormDraft(draftKey);
       onSaved?.(saved, isEditing);
       onClose?.();
     } catch (err) {
@@ -396,17 +463,32 @@ function UserFormModal({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting
-              ? t('common:actions.saving')
-              : isEditing
-                ? t('common:actions.saveChanges')
-                : t('admin:usersRoles.userModal.submitCreate')}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
+          <div>
+            {hasDraft && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onClick={handleDiscardDraft}
+              >
+                {t('common:actions.discardDraft')}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5 ml-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('common:actions.saveChanges')
+                  : t('admin:usersRoles.userModal.submitCreate')}
+            </Button>
+          </div>
         </div>
       </form>
     </AdminModalShell>
@@ -540,21 +622,81 @@ function RoleFormModal({
     return map;
   }, [roleScopedModules]);
 
-  const [name, setName] = useState(editingRole?.name || '');
-  const [slug, setSlug] = useState(editingRole?.slug || '');
+  const draftKey = editingRole?.id
+    ? `jb_admin_role_draft:edit:${editingRole.id}`
+    : 'jb_admin_role_draft:new';
+  const [savedDraft] = useState(() => readFormDraft(draftKey));
+
+  const baseName = editingRole?.name || '';
+  const baseSlug = editingRole?.slug || '';
+  const basePerms = useMemo(
+    () =>
+      Array.isArray(editingRole?.permissions)
+        ? [...editingRole.permissions]
+        : [...DEFAULT_LEARNER_PERMS],
+    [editingRole]
+  );
+  const baseModules = useMemo(
+    () =>
+      Array.isArray(editingRole?.visible_modules)
+        ? [...editingRole.visible_modules]
+        : roleScopedModules.map((m) => m.key),
+    [editingRole, roleScopedModules]
+  );
+
+  const [name, setName] = useState(() =>
+    savedDraft?.name !== undefined ? savedDraft.name : baseName
+  );
+  const [slug, setSlug] = useState(() =>
+    savedDraft?.slug !== undefined ? savedDraft.slug : baseSlug
+  );
   const [selectedPerms, setSelectedPerms] = useState(() =>
-    Array.isArray(editingRole?.permissions)
-      ? [...editingRole.permissions]
-      : [...DEFAULT_LEARNER_PERMS]
+    Array.isArray(savedDraft?.selectedPerms)
+      ? savedDraft.selectedPerms
+      : basePerms
   );
   const [selectedModules, setSelectedModules] = useState(() =>
-    Array.isArray(editingRole?.visible_modules)
-      ? [...editingRole.visible_modules]
-      : roleScopedModules.map((m) => m.key)
+    Array.isArray(savedDraft?.selectedModules)
+      ? savedDraft.selectedModules
+      : baseModules
   );
   const [nameError, setNameError] = useState('');
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const hasDraft = isEditing
+    ? name !== baseName ||
+      slug !== baseSlug ||
+      JSON.stringify(selectedPerms) !== JSON.stringify(basePerms) ||
+      JSON.stringify(selectedModules) !== JSON.stringify(baseModules)
+    : Boolean(
+        name.trim() ||
+          slug.trim() ||
+          JSON.stringify(selectedPerms) !== JSON.stringify(basePerms) ||
+          JSON.stringify(selectedModules) !== JSON.stringify(baseModules)
+      );
+
+  const draftValue = useMemo(
+    () => ({ name, slug, selectedPerms, selectedModules }),
+    [name, slug, selectedPerms, selectedModules]
+  );
+
+  useFormDraft({
+    storageKey: draftKey,
+    value: draftValue,
+    enabled: isOpen,
+    shouldPersist: hasDraft,
+  });
+
+  const handleDiscardDraft = () => {
+    clearFormDraft(draftKey);
+    setName(baseName);
+    setSlug(baseSlug);
+    setSelectedPerms(basePerms);
+    setSelectedModules(baseModules);
+    setNameError('');
+    setFormError('');
+  };
 
   const unifiedModules = useMemo(
     () =>
@@ -726,6 +868,7 @@ function RoleFormModal({
       const saved = isEditing
         ? await updateAdminRole(editingRole.id, payload)
         : await createAdminRole(payload);
+      clearFormDraft(draftKey);
       onSaved?.(saved, isEditing);
       onClose?.();
     } catch (err) {
@@ -971,17 +1114,32 @@ function RoleFormModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200">
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting
-              ? t('common:actions.saving')
-              : isEditing
-                ? t('admin:usersRoles.roleModal.submitSave')
-                : t('admin:usersRoles.roleModal.submitCreate')}
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-slate-200">
+          <div>
+            {hasDraft && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={submitting}
+                onClick={handleDiscardDraft}
+              >
+                {t('common:actions.discardDraft')}
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5 ml-auto">
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
+              {t('common:actions.cancel')}
+            </Button>
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting
+                ? t('common:actions.saving')
+                : isEditing
+                  ? t('admin:usersRoles.roleModal.submitSave')
+                  : t('admin:usersRoles.roleModal.submitCreate')}
+            </Button>
+          </div>
         </div>
       </form>
     </AdminModalShell>

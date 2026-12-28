@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -31,6 +32,7 @@ from .domain_services import (
 from .models import Card, CardReview, Course
 from .permissions import IsOwnerOrReadOnly
 from .serializers import (
+    CardBulkCreateSerializer,
     CardReviewInputSerializer,
     CardSerializer,
     CourseSerializer,
@@ -233,7 +235,7 @@ class CardViewSet(ModelViewSet):
             )
         )
         is_mine = request.query_params.get("mine", "").lower() in ("true", "1", "yes")
-        if self.action == "create" and not has_cards_create_sys:
+        if self.action in ("create", "bulk_create") and not has_cards_create_sys:
             enforce_module_enabled("study.personal_cards", request.user)
         if is_mine and not has_cards_admin:
             enforce_module_enabled("study.personal_cards", request.user)
@@ -528,6 +530,28 @@ class CardViewSet(ModelViewSet):
             raw_reviews=request.data.get("reviews"),
         )
         return Response(result, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=["post"])
+    def bulk_create(self, request: Request) -> Response:
+        """Atomically create multiple cards in a single request."""
+        serializer = CardBulkCreateSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        item_serializers = serializer.validated_data["cards"]
+        with transaction.atomic():
+            created_cards = [
+                item_serializer.save(created_by=request.user)
+                for item_serializer in item_serializers
+            ]
+        output = self.get_serializer(created_cards, many=True)
+        return Response(
+            {
+                "created_count": len(created_cards),
+                "results": output.data,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class CardListAPIView(APIView):

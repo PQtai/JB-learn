@@ -1674,6 +1674,130 @@ class CardExtraDataSearchTestCase(APITestCase):
         self.assertEqual(res_han_viet.data["results"][0]["id"], self.card_kanji.id)
 
 
+class CardBulkCreateAPITestCase(APITestCase):
+    def setUp(self):
+        self.creator = User.objects.create_user(
+            username="bulkcreator",
+            email="bulkcreator@example.com",
+            password="pass",
+            is_superuser=True,
+        )
+        self.other_user = User.objects.create_user(
+            username="bulkother",
+            email="bulkother@example.com",
+            password="pass",
+        )
+        self.course = Course.objects.create(
+            title="Kanji N3 Test",
+            card_type=Card.CardType.KANJI,
+            level=Card.JLPTLevel.N3,
+            created_by=self.creator,
+            is_public=True,
+        )
+        self.private_course = Course.objects.create(
+            title="Private Creator Deck",
+            card_type=Card.CardType.VOCABULARY,
+            level=Card.JLPTLevel.N3,
+            created_by=self.creator,
+            is_public=False,
+        )
+        self.url = reverse("cards:card-bulk-create")
+
+    def test_bulk_create_atomic_success(self):
+        self.client.force_authenticate(user=self.creator)
+        payload = {
+            "cards": [
+                {
+                    "course": self.course.id,
+                    "card_type": Card.CardType.KANJI,
+                    "level": Card.JLPTLevel.N3,
+                    "lesson": "Bài 1",
+                    "front_text": "苦しい",
+                    "meaning": "Khổ cực, khó khăn",
+                    "conjugation": "くるしい",
+                    "extra_data": {"reading": "くるしい"},
+                    "is_public": True,
+                },
+                {
+                    "course": self.course.id,
+                    "card_type": Card.CardType.KANJI,
+                    "level": Card.JLPTLevel.N3,
+                    "lesson": "Bài 1",
+                    "front_text": "涙",
+                    "meaning": "Nước mắt",
+                    "conjugation": "なみだ",
+                    "extra_data": {"reading": "なみだ"},
+                    "is_public": True,
+                },
+            ]
+        }
+        res = self.client.post(self.url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data["created_count"], 2)
+        self.assertEqual(len(res.data["results"]), 2)
+        self.assertEqual(Card.objects.filter(course=self.course).count(), 2)
+        self.assertEqual(
+            Card.objects.get(front_text="苦しい").created_by_id,
+            self.creator.id,
+        )
+
+    def test_bulk_create_rejects_partial_invalid_batch(self):
+        self.client.force_authenticate(user=self.creator)
+        payload = {
+            "cards": [
+                {
+                    "course": self.course.id,
+                    "card_type": Card.CardType.VOCABULARY,
+                    "level": Card.JLPTLevel.N3,
+                    "lesson": "Bài 1",
+                    "front_text": "普及",
+                    "meaning": "Phổ cập",
+                },
+                {
+                    "course": self.course.id,
+                    "card_type": Card.CardType.VOCABULARY,
+                    "level": Card.JLPTLevel.N3,
+                    "lesson": "Bài 1",
+                    "front_text": "",
+                    "meaning": "Thiếu mặt trước",
+                },
+            ]
+        }
+        res = self.client.post(self.url, payload, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Card.objects.filter(course=self.course).count(), 0)
+
+    def test_bulk_create_requires_permission_and_course_access(self):
+        res_anon = self.client.post(self.url, {"cards": []}, format="json")
+        self.assertIn(
+            res_anon.status_code,
+            (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN),
+        )
+
+        self.client.force_authenticate(user=self.other_user)
+        res_private = self.client.post(
+            self.url,
+            {
+                "cards": [
+                    {
+                        "course": self.private_course.id,
+                        "card_type": Card.CardType.VOCABULARY,
+                        "level": Card.JLPTLevel.N3,
+                        "lesson": "Bài 1",
+                        "front_text": "秘密",
+                        "meaning": "Bí mật",
+                    }
+                ]
+            },
+            format="json",
+        )
+        self.assertIn(
+            res_private.status_code,
+            (status.HTTP_400_BAD_REQUEST, status.HTTP_403_FORBIDDEN),
+        )
+        self.assertEqual(Card.objects.filter(course=self.private_course).count(), 0)
+
+
 
 
 
