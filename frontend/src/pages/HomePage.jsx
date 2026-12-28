@@ -26,6 +26,7 @@ import {
   fetchCards,
   fetchCourses,
   createCard,
+  bulkCreateCards,
   updateCard,
   deleteCard,
   reviewCardApi,
@@ -769,6 +770,14 @@ export default function HomePage({ defaultScope = 'all' }) {
     await refreshCourses();
   };
 
+  const handleBulkCreateCards = async (cardsPayload) => {
+    const res = await bulkCreateCards(cardsPayload);
+    const createdCount = res?.created_count ?? cardsPayload.length;
+    showToast(t('study:home.bulkCreateSuccess', { count: createdCount }), 'success');
+    await reloadCards();
+    await refreshCourses();
+  };
+
   const handleDeleteCard = async (card) => {
     const cardTitle =
       card.front_text || card.grammar || t('study:home.defaultCardTitle');
@@ -1037,6 +1046,7 @@ export default function HomePage({ defaultScope = 'all' }) {
           isOpen={isCardModalOpen}
           onClose={() => setIsCardModalOpen(false)}
           onSubmit={handleSaveCard}
+          onBulkSubmit={handleBulkCreateCards}
           onCourseCreated={refreshCourses}
           initialCard={cardToEdit}
           defaultCourseId={effectiveCourse}

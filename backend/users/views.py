@@ -44,7 +44,6 @@ from .models import AdminAuditLog, AppModuleConfig, AppSystemConfig, Role
 from .permissions import HasAdminAccess, require_any_perm
 from .rbac import (
     ALL_PERMISSION_CODES,
-    DEFAULT_PRIMARY_COLOR,
     MODULE_ACTION_CATALOG_BY_KEY,
     MODULE_CATALOG_BY_KEY,
     MODULE_GROUPS,
@@ -65,6 +64,11 @@ from .rbac import (
     normalize_allowed_roles,
     remove_deleted_role_from_modules,
     sync_role_visible_modules,
+)
+from .theme_utils import (
+    DEFAULT_BACKGROUND_COLOR,
+    DEFAULT_PRIMARY_COLOR,
+    validate_theme_colors,
 )
 from .serializers import (
     AdminAuditLogSerializer,
@@ -1498,17 +1502,52 @@ class AdminSystemAppearanceView(APIView):
 
     def patch(self, request: Request) -> Response:
         require_any_perm(request, ["system.theme.manage"])
-        serializer = SystemAppearanceSerializer(data=request.data)
+        current = get_system_appearance()
+        serializer = SystemAppearanceSerializer(
+            data=request.data,
+            partial=True,
+            context={
+                "current_primary": current["primary_color"],
+                "current_background": current["background_color"],
+            },
+        )
         serializer.is_valid(raise_exception=True)
-        next_color = serializer.validated_data["primary_color"]
+        validated = serializer.validated_data
 
         with transaction.atomic():
             cfg, _ = AppSystemConfig.objects.select_for_update().get_or_create(
                 key="default",
-                defaults={"primary_color": DEFAULT_PRIMARY_COLOR},
+                defaults={
+                    "primary_color": DEFAULT_PRIMARY_COLOR,
+                    "background_color": DEFAULT_BACKGROUND_COLOR,
+                    "season_theme": "default",
+                    "auto_season_enabled": False,
+                    "seasonal_effects_enabled": False,
+                },
             )
-            prev_color = (cfg.primary_color or DEFAULT_PRIMARY_COLOR).strip().upper()
-            cfg.primary_color = next_color
+            prev_primary = (cfg.primary_color or DEFAULT_PRIMARY_COLOR).strip().upper()
+            prev_bg = (cfg.background_color or DEFAULT_BACKGROUND_COLOR).strip().upper()
+            prev_season = cfg.season_theme or "default"
+
+            next_primary = validated.get("primary_color", prev_primary)
+            next_bg = validated.get("background_color", prev_bg)
+            # Re-check combined contrast under row lock in case another PATCH won the race.
+            if prev_primary != current["primary_color"] or prev_bg != current["background_color"]:
+                errors = validate_theme_colors(next_primary, next_bg)
+                if errors:
+                    grouped: dict[str, list[str]] = {}
+                    for err in errors:
+                        grouped.setdefault(err["field"], []).append(err["message"])
+                    raise ValidationError(grouped)
+
+            cfg.primary_color = next_primary
+            cfg.background_color = next_bg
+            if "season_theme" in validated:
+                cfg.season_theme = validated["season_theme"]
+            if "auto_season_enabled" in validated:
+                cfg.auto_season_enabled = validated["auto_season_enabled"]
+            if "seasonal_effects_enabled" in validated:
+                cfg.seasonal_effects_enabled = validated["seasonal_effects_enabled"]
             cfg.updated_by = request.user
             cfg.save()
             log_admin_action(
@@ -1518,8 +1557,14 @@ class AdminSystemAppearanceView(APIView):
                 target_id="appearance",
                 target_repr="Giao diện hệ thống",
                 details={
-                    "prev_primary_color": prev_color,
-                    "primary_color": next_color,
+                    "prev_primary_color": prev_primary,
+                    "primary_color": cfg.primary_color,
+                    "prev_background_color": prev_bg,
+                    "background_color": cfg.background_color,
+                    "prev_season_theme": prev_season,
+                    "season_theme": cfg.season_theme,
+                    "auto_season_enabled": cfg.auto_season_enabled,
+                    "seasonal_effects_enabled": cfg.seasonal_effects_enabled,
                 },
             )
 

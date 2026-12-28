@@ -49,16 +49,49 @@ export function summarizeAuditDetails(log) {
 
   const parts = [];
   if (log.action === 'system.theme_update') {
-    if (details.prev_primary_color && details.primary_color) {
+    const hasMultiple = Boolean(details.background_color || details.season_theme);
+    const primaryChanged =
+      !hasMultiple || details.prev_primary_color !== details.primary_color;
+    if (details.prev_primary_color && details.primary_color && primaryChanged) {
       parts.push(
         i18n.t('admin:audit.summary.themeTransition', {
           prev: details.prev_primary_color,
           next: details.primary_color,
         })
       );
-    } else if (details.primary_color) {
+    } else if (details.primary_color && !hasMultiple) {
       parts.push(details.primary_color);
     }
+
+    const bgChanged = details.prev_background_color !== details.background_color;
+    if (details.prev_background_color && details.background_color && bgChanged) {
+      parts.push(
+        i18n.t('admin:audit.summary.bgTransition', {
+          prev: details.prev_background_color,
+          next: details.background_color,
+        })
+      );
+    } else if (details.background_color && !details.prev_background_color) {
+      parts.push(
+        i18n.t('admin:audit.summary.bgTransition', {
+          prev: '—',
+          next: details.background_color,
+        })
+      );
+    }
+
+    const seasonChanged = details.prev_season_theme !== details.season_theme;
+    if (details.season_theme && (!details.prev_season_theme || seasonChanged)) {
+      const formatSeason = (id) =>
+        id ? i18n.t(`admin:appearance.seasons.${id}`, { defaultValue: id }) : '—';
+      parts.push(
+        i18n.t('admin:audit.summary.seasonTransition', {
+          prev: formatSeason(details.prev_season_theme),
+          next: formatSeason(details.season_theme),
+        })
+      );
+    }
+
     return parts.join(' • ');
   }
 

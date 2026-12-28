@@ -7,6 +7,7 @@ import {
   XMarkIcon,
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
+import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Dropdown from '../ui/Dropdown';
 import FilterTriggerButton from '../ui/FilterTriggerButton';
@@ -320,55 +321,19 @@ export function AdminModalShell({
 }) {
   const { t } = useTranslation('admin');
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        onClose?.();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 animate-backdrop-in"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={title}
+      maxWidthClass={maxWidthClass}
+      responsiveBottomSheet
+      closeAriaLabel={t('admin:shared.closeDialogAria')}
+      headerClassName="bg-slate-50"
+      bodyClassName="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-3.5"
     >
-      <div
-        className="fixed inset-0 bg-slate-900/40 transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <div
-        className={`relative z-10 w-full ${maxWidthClass} max-h-[90dvh] bg-white rounded-t-surface sm:rounded-surface border border-slate-200 shadow-sm flex flex-col overflow-hidden animate-popup-in`}
-      >
-        <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <h2 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
-            {title}
-          </h2>
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!onClose}
-            onClick={onClose}
-            aria-label={t('admin:shared.closeDialogAria')}
-          >
-            <XMarkIcon className="w-5 h-5" aria-hidden="true" />
-          </Button>
-        </div>
-
-        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 flex-1 min-h-0 overflow-y-auto space-y-3.5">
-          {children}
-        </div>
-      </div>
-    </div>
+      {children}
+    </Modal>
   );
 }
 

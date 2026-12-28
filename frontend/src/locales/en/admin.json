@@ -76,7 +76,9 @@
       "visibilityPublic": "Public",
       "visibilityPrivate": "Private",
       "cliSource": "Executed from CLI",
-      "themeTransition": "Primary color: {{prev}} → {{next}}"
+      "themeTransition": "Primary color: {{prev}} → {{next}}",
+      "bgTransition": "Background: {{prev}} → {{next}}",
+      "seasonTransition": "Season theme: {{prev}} → {{next}}"
     },
     "searchPlaceholder": "Search by actor or target...",
     "searchAria": "Search activity logs",
@@ -544,8 +546,27 @@
     }
   },
   "appearance": {
-    "cardTitle": "Application primary color",
+    "cardTitle": "Application theme",
     "unsavedBadge": "Unsaved",
+    "seasonsLabel": "Seasonal theme",
+    "seasons": {
+      "default": "Default",
+      "spring": "Spring",
+      "summer": "Summer",
+      "autumn": "Autumn",
+      "winter": "Winter"
+    },
+    "autoSeasonLabel": "Auto switch by date",
+    "seasonalEffectsLabel": "Subtle seasonal effects",
+    "themePairsLabel": "Curated color pairs",
+    "themePairs": {
+      "skySlate": "Sky & Light Slate",
+      "tealPaper": "Teal & Warm Paper",
+      "blueIce": "Cobalt & Pale Ice",
+      "emeraldMint": "Forest & Soft Mint",
+      "indigoLavender": "Indigo & Lavender",
+      "crimsonStone": "Crimson & Stone"
+    },
     "presetsLabel": "Preset colors",
     "presets": {
       "sky": "Sky blue",
@@ -557,10 +578,35 @@
       "crimson": "Crimson",
       "slate": "Graphite"
     },
+    "backgroundLabel": "Background color",
+    "backgroundPresets": {
+      "slate": "Light Slate",
+      "paper": "Warm Paper",
+      "ice": "Pale Ice",
+      "mint": "Soft Mint",
+      "lavender": "Lavender",
+      "stone": "Stone"
+    },
+    "backgroundPickerAria": "Pick background color",
+    "backgroundHexAria": "Background hex code",
     "customPickerLabel": "Custom color",
     "colorPickerAria": "Pick color",
     "hexInputAria": "Hex code",
+    "contrastOk": "Accessible contrast verified",
+    "contrastWarning": "Contrast adjustment recommended",
+    "contrastReasons": {
+      "invalid_primary": "Invalid primary color code",
+      "invalid_bg": "Invalid background color code",
+      "bg_too_dark": "Background is too dark for comfortable reading",
+      "bg_too_saturated": "Background is too saturated",
+      "low_contrast_bg": "Primary contrast on background is below 4.5:1",
+      "low_contrast_card": "Primary contrast on white cards is below 4.5:1"
+    },
+    "autoFixBtn": "Auto-fix contrast",
+    "bgContrastLabel": "On background",
+    "primaryContrastLabel": "On card",
     "previewLabel": "Interface preview",
+    "previewGreeting": "Courses greeting",
     "previewTabActive": "Flashcards",
     "previewTabInactive": "Listening",
     "previewPrimaryBtn": "Primary",
@@ -569,8 +615,8 @@
     "previewLearned": "Learned",
     "resetDefault": "Reset default",
     "saveAction": "Save changes",
-    "savedToast": "Updated primary color.",
-    "saveFailed": "Unable to save primary color.",
+    "savedToast": "Updated appearance settings.",
+    "saveFailed": "Unable to save appearance settings.",
     "loadError": "Unable to load appearance settings.",
     "loadErrorTitle": "Unable to load appearance settings"
   }

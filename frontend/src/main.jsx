@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import './i18n';
 import App from './App.jsx';
-import { restoreCachedPrimaryColor } from './utils/themeColor';
+import { restoreCachedTheme } from './utils/themeColor';
 
-restoreCachedPrimaryColor();
+restoreCachedTheme();
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

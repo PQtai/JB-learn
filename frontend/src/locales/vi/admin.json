@@ -76,7 +76,9 @@
       "visibilityPublic": "Công khai",
       "visibilityPrivate": "Riêng tư",
       "cliSource": "Thực hiện từ dòng lệnh",
-      "themeTransition": "Màu chủ đạo: {{prev}} → {{next}}"
+      "themeTransition": "Màu chủ đạo: {{prev}} → {{next}}",
+      "bgTransition": "Màu nền: {{prev}} → {{next}}",
+      "seasonTransition": "Chủ đề mùa: {{prev}} → {{next}}"
     },
     "searchPlaceholder": "Tìm theo người thực hiện hoặc đối tượng...",
     "searchAria": "Tìm kiếm nhật ký hoạt động",
@@ -546,6 +548,25 @@
   "appearance": {
     "cardTitle": "Màu chủ đạo ứng dụng",
     "unsavedBadge": "Chưa lưu",
+    "seasonsLabel": "Chủ đề theo mùa",
+    "seasons": {
+      "default": "Mặc định",
+      "spring": "Mùa xuân",
+      "summer": "Mùa hè",
+      "autumn": "Mùa thu",
+      "winter": "Mùa đông"
+    },
+    "autoSeasonLabel": "Tự động đổi mùa theo ngày",
+    "seasonalEffectsLabel": "Hiệu ứng nhẹ theo mùa",
+    "themePairsLabel": "Bộ phối màu gợi ý",
+    "themePairs": {
+      "skySlate": "Lam & Xám sáng",
+      "tealPaper": "Ngọc & Giấy ấm",
+      "blueIce": "Dương & Băng nhạt",
+      "emeraldMint": "Lá & Bạc hà",
+      "indigoLavender": "Chàm & Oải hương",
+      "crimsonStone": "Đỏ thẫm & Đá nhạt"
+    },
     "presetsLabel": "Màu gợi ý",
     "presets": {
       "sky": "Xanh lam",
@@ -557,10 +578,35 @@
       "crimson": "Đỏ thẫm",
       "slate": "Than chì"
     },
+    "backgroundLabel": "Màu nền",
+    "backgroundPresets": {
+      "slate": "Xám sáng",
+      "paper": "Giấy ấm",
+      "ice": "Băng nhạt",
+      "mint": "Bạc hà",
+      "lavender": "Oải hương",
+      "stone": "Đá nhạt"
+    },
+    "backgroundPickerAria": "Chọn màu nền",
+    "backgroundHexAria": "Mã màu nền",
     "customPickerLabel": "Màu tùy chỉnh",
     "colorPickerAria": "Chọn màu",
     "hexInputAria": "Mã màu",
+    "contrastOk": "Đạt độ tương phản đọc rõ",
+    "contrastWarning": "Cần chỉnh độ tương phản",
+    "contrastReasons": {
+      "invalid_primary": "Mã màu chủ đạo chưa hợp lệ",
+      "invalid_bg": "Mã màu nền chưa hợp lệ",
+      "bg_too_dark": "Màu nền quá tối, dễ mỏi mắt",
+      "bg_too_saturated": "Màu nền quá rực, dễ gây chói",
+      "low_contrast_bg": "Độ tương phản trên nền chưa đạt 4.5:1",
+      "low_contrast_card": "Độ tương phản trên thẻ trắng chưa đạt 4.5:1"
+    },
+    "autoFixBtn": "Tự động chỉnh chuẩn",
+    "bgContrastLabel": "Trên nền",
+    "primaryContrastLabel": "Trên thẻ",
     "previewLabel": "Xem trước giao diện",
+    "previewGreeting": "Lời chào trang khoá học",
     "previewTabActive": "Học thẻ",
     "previewTabInactive": "Luyện nghe",
     "previewPrimaryBtn": "Nút chính",
@@ -569,8 +615,8 @@
     "previewLearned": "Đã học",
     "resetDefault": "Khôi phục mặc định",
     "saveAction": "Lưu thay đổi",
-    "savedToast": "Đã cập nhật màu chủ đạo.",
-    "saveFailed": "Không thể lưu màu chủ đạo.",
+    "savedToast": "Đã cập nhật giao diện.",
+    "saveFailed": "Không thể lưu giao diện.",
     "loadError": "Không thể tải cấu hình giao diện.",
     "loadErrorTitle": "Không thể tải cấu hình giao diện"
   }

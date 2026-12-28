@@ -223,6 +223,34 @@
   animation: flashcardSlideInLeft 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Subtle ambient seasonal particles (Hero Banner only; disabled by prefers-reduced-motion) */
+@keyframes seasonalDrift {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.72;
+  }
+  88% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate3d(-44px, 310px, 0) rotate(190deg);
+    opacity: 0;
+  }
+}
+
+.seasonal-particle {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation-name: seasonalDrift;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

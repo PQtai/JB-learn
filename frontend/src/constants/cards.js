@@ -33,6 +33,48 @@ export function getCardTypeOptions() {
 
 export const JLPT_LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'];
 
+export const JLPT_PILL_OPTIONS = [
+  {
+    value: 'N5',
+    label: 'N5',
+    inactiveClassName:
+      'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/80',
+  },
+  {
+    value: 'N4',
+    label: 'N4',
+    inactiveClassName:
+      'bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100/80',
+  },
+  {
+    value: 'N3',
+    label: 'N3',
+    inactiveClassName:
+      'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/80',
+  },
+  {
+    value: 'N2',
+    label: 'N2',
+    inactiveClassName:
+      'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100/80',
+  },
+  {
+    value: 'N1',
+    label: 'N1',
+    inactiveClassName:
+      'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100/80',
+  },
+];
+
+const YOUTUBE_ID_REGEX =
+  /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
+
+export function extractYouTubeId(url) {
+  if (!url || typeof url !== 'string') return '';
+  const match = url.trim().match(YOUTUBE_ID_REGEX);
+  return match ? match[1] : '';
+}
+
 export const STUDY_STATUSES = [
   {
     value: 'learned',
@@ -559,4 +601,94 @@ const CARD_STATUS_THEMES = {
 export function getCardStatusTheme(displayStatus, isDue = false) {
   if (isDue) return CARD_STATUS_THEMES.due;
   return CARD_STATUS_THEMES[displayStatus] || CARD_STATUS_THEMES.unseen;
+}
+
+export const BULK_DELIMITERS = {
+  pipe: '|',
+  tab: '\t',
+  comma: ',',
+};
+
+function splitBulkLine(line, delimiterKey) {
+  const sep = BULK_DELIMITERS[delimiterKey] || '|';
+  if (sep !== ',') {
+    return line.split(sep).map((cell) => cell.trim());
+  }
+  const cells = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+export function parseBulkCardsText(rawText, delimiterKey = 'pipe') {
+  if (!rawText || typeof rawText !== 'string') {
+    return { rows: [], validRows: [], invalidCount: 0 };
+  }
+
+  const lines = rawText.split(/\r?\n/);
+  const rows = [];
+  const validRows = [];
+  let invalidCount = 0;
+
+  lines.forEach((rawLine, idx) => {
+    if (!rawLine.trim()) return;
+    const cells = splitBulkLine(rawLine, delimiterKey);
+    const rawFront = cells[0] || '';
+    let reading = '';
+    let meaning = '';
+    let usageNotes = '';
+
+    if (cells.length >= 4) {
+      reading = cells[1] || '';
+      meaning = cells[2] || '';
+      usageNotes = cells.slice(3).join(' ').trim();
+    } else if (cells.length === 3) {
+      reading = cells[1] || '';
+      meaning = cells[2] || '';
+    } else if (cells.length === 2) {
+      meaning = cells[1] || '';
+    }
+
+    const split = splitInlineReading(rawFront);
+    const frontText =
+      split.reading && split.cleanWord ? split.cleanWord : rawFront.trim();
+    if (!reading && split.reading) {
+      reading = split.reading;
+    }
+
+    const isValid = Boolean(frontText && meaning);
+    const row = {
+      lineNumber: idx + 1,
+      frontText,
+      reading,
+      meaning,
+      usageNotes,
+      isValid,
+    };
+    rows.push(row);
+    if (isValid) {
+      validRows.push(row);
+    } else {
+      invalidCount += 1;
+    }
+  });
+
+  return { rows, validRows, invalidCount };
 }

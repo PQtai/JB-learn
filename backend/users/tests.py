@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
 from io import StringIO
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -23,6 +25,13 @@ from .rbac import (
     invalidate_appearance_cache,
     invalidate_modules_cache,
     invalidate_roles_cache,
+)
+from .theme_utils import (
+    DEFAULT_BACKGROUND_COLOR,
+    hsl_saturation,
+    hsv_saturation,
+    resolve_effective_season,
+    validate_theme_colors,
 )
 
 User = get_user_model()
@@ -895,14 +904,15 @@ class AdminSystemAppearanceTests(TestCase):
         # Default before any row is created
         pub_res = self.anon_client.get("/api/system/public-config/")
         self.assertEqual(pub_res.status_code, 200)
-        self.assertEqual(
-            pub_res.data["appearance"]["primary_color"],
-            DEFAULT_PRIMARY_COLOR,
-        )
-        self.assertEqual(
-            pub_res.data["appearance"]["default_primary_color"],
-            DEFAULT_PRIMARY_COLOR,
-        )
+        appearance = pub_res.data["appearance"]
+        self.assertEqual(appearance["primary_color"], DEFAULT_PRIMARY_COLOR)
+        self.assertEqual(appearance["default_primary_color"], DEFAULT_PRIMARY_COLOR)
+        self.assertEqual(appearance["background_color"], DEFAULT_BACKGROUND_COLOR)
+        self.assertEqual(appearance["default_background_color"], DEFAULT_BACKGROUND_COLOR)
+        self.assertEqual(appearance["season_theme"], "default")
+        self.assertEqual(appearance["effective_season"], "spring")
+        self.assertFalse(appearance["auto_season_enabled"])
+        self.assertFalse(appearance["seasonal_effects_enabled"])
 
         # Learner and moderator cannot inspect or update admin appearance
         self.assertEqual(self.learner_client.get("/api/admin/appearance/").status_code, 403)
@@ -926,36 +936,208 @@ class AdminSystemAppearanceTests(TestCase):
         self.assertEqual(bad_res.status_code, 400)
         self.assertIn("primary_color", bad_res.data)
 
-        # Update valid hex (lowercase gets normalized to uppercase)
+        # Update valid seasonal pair + toggles (lowercase hex normalized to uppercase)
         ok_res = self.admin_client.patch(
             "/api/admin/appearance/",
-            {"primary_color": "#0f766e"},
+            {
+                "primary_color": "#0f766e",
+                "background_color": "#f0fdfa",
+                "season_theme": "summer",
+                "auto_season_enabled": False,
+                "seasonal_effects_enabled": True,
+            },
             format="json",
         )
         self.assertEqual(ok_res.status_code, 200)
         self.assertEqual(ok_res.data["primary_color"], "#0F766E")
+        self.assertEqual(ok_res.data["background_color"], "#F0FDFA")
+        self.assertEqual(ok_res.data["season_theme"], "summer")
+        self.assertEqual(ok_res.data["effective_season"], "summer")
+        self.assertFalse(ok_res.data["auto_season_enabled"])
+        self.assertTrue(ok_res.data["seasonal_effects_enabled"])
         self.assertEqual(ok_res.data["updated_by_username"], "theme_admin")
 
-        # Public config reflects updated primary color immediately
+        # Public config reflects updated theme immediately (cache refreshed)
         pub_after = self.anon_client.get("/api/system/public-config/")
         self.assertEqual(pub_after.status_code, 200)
         self.assertEqual(pub_after.data["appearance"]["primary_color"], "#0F766E")
+        self.assertEqual(pub_after.data["appearance"]["background_color"], "#F0FDFA")
+        self.assertEqual(pub_after.data["appearance"]["season_theme"], "summer")
+        self.assertEqual(pub_after.data["appearance"]["effective_season"], "summer")
+        self.assertTrue(pub_after.data["appearance"]["seasonal_effects_enabled"])
 
-        # Persists in DB and writes audit log
+        # Persists in DB and writes audit log with previous and next values
         cfg = AppSystemConfig.objects.get(key="default")
         self.assertEqual(cfg.primary_color, "#0F766E")
+        self.assertEqual(cfg.background_color, "#F0FDFA")
+        self.assertEqual(cfg.season_theme, "summer")
+        self.assertTrue(cfg.seasonal_effects_enabled)
         audit = AdminAuditLog.objects.filter(action="system.theme_update").first()
         self.assertIsNotNone(audit)
         self.assertEqual(audit.target_type, "system")
         self.assertEqual(audit.details["prev_primary_color"], DEFAULT_PRIMARY_COLOR)
         self.assertEqual(audit.details["primary_color"], "#0F766E")
+        self.assertEqual(audit.details["prev_background_color"], DEFAULT_BACKGROUND_COLOR)
+        self.assertEqual(audit.details["background_color"], "#F0FDFA")
+        self.assertEqual(audit.details["prev_season_theme"], "default")
+        self.assertEqual(audit.details["season_theme"], "summer")
+        self.assertFalse(audit.details["auto_season_enabled"])
+        self.assertTrue(audit.details["seasonal_effects_enabled"])
 
         # Reset back to default
         reset_res = self.admin_client.patch(
             "/api/admin/appearance/",
-            {"primary_color": DEFAULT_PRIMARY_COLOR},
+            {
+                "primary_color": DEFAULT_PRIMARY_COLOR,
+                "background_color": DEFAULT_BACKGROUND_COLOR,
+                "season_theme": "default",
+                "auto_season_enabled": False,
+                "seasonal_effects_enabled": False,
+            },
             format="json",
         )
         self.assertEqual(reset_res.status_code, 200)
         self.assertEqual(reset_res.data["primary_color"], DEFAULT_PRIMARY_COLOR)
+        self.assertEqual(reset_res.data["background_color"], DEFAULT_BACKGROUND_COLOR)
+        self.assertEqual(reset_res.data["season_theme"], "default")
+        self.assertEqual(reset_res.data["effective_season"], "spring")
+        self.assertFalse(reset_res.data["auto_season_enabled"])
+        self.assertFalse(reset_res.data["seasonal_effects_enabled"])
+
+    def test_rejects_dark_neon_background_and_low_contrast_primary(self):
+        # Dark background (luminance < 0.72)
+        dark_res = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {"background_color": "#1E293B"},
+            format="json",
+        )
+        self.assertEqual(dark_res.status_code, 400)
+        self.assertIn("background_color", dark_res.data)
+
+        # Neon / overly saturated light backgrounds (HSV saturation > 0.35)
+        for neon_hex in ("#FFFF00", "#FEF08A"):
+            neon_res = self.admin_client.patch(
+                "/api/admin/appearance/",
+                {"background_color": neon_hex},
+                format="json",
+            )
+            self.assertEqual(neon_res.status_code, 400)
+            self.assertIn("background_color", neon_res.data)
+
+        # Invalid background hex & invalid season_theme
+        self.assertEqual(
+            self.admin_client.patch(
+                "/api/admin/appearance/",
+                {"background_color": "#FFF"},
+                format="json",
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.admin_client.patch(
+                "/api/admin/appearance/",
+                {"season_theme": "monsoon"},
+                format="json",
+            ).status_code,
+            400,
+        )
+
+        # Primary color failing contrast against both background and #FFFFFF
+        low_contrast_res = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {"primary_color": "#0284C7", "background_color": "#F8FAFC"},
+            format="json",
+        )
+        self.assertEqual(low_contrast_res.status_code, 400)
+        self.assertIn("primary_color", low_contrast_res.data)
+        self.assertGreaterEqual(len(low_contrast_res.data["primary_color"]), 2)
+
+        # Direct helper sanity check: default #F8FAFC passes HSV saturation while HSL would exceed 0.35
+        self.assertGreater(hsl_saturation(DEFAULT_BACKGROUND_COLOR), 0.35)
+        self.assertLessEqual(hsv_saturation(DEFAULT_BACKGROUND_COLOR), 0.35)
+        self.assertEqual(
+            validate_theme_colors(DEFAULT_PRIMARY_COLOR, DEFAULT_BACKGROUND_COLOR),
+            [],
+        )
+
+    def test_partial_patch_preserves_other_fields_and_validates_combined_contrast(self):
+        # Set primary that passes on #FFFFFF (5.36:1) and season_theme=spring
+        first_res = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {
+                "primary_color": "#0E7490",
+                "background_color": "#FFFFFF",
+                "season_theme": "spring",
+                "seasonal_effects_enabled": True,
+            },
+            format="json",
+        )
+        self.assertEqual(first_res.status_code, 200)
+
+        # Partial PATCH updating only season_theme preserves colors and toggle
+        toggle_res = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {"season_theme": "autumn"},
+            format="json",
+        )
+        self.assertEqual(toggle_res.status_code, 200)
+        self.assertEqual(toggle_res.data["primary_color"], "#0E7490")
+        self.assertEqual(toggle_res.data["background_color"], "#FFFFFF")
+        self.assertEqual(toggle_res.data["season_theme"], "autumn")
+        self.assertTrue(toggle_res.data["seasonal_effects_enabled"])
+
+        # Partial PATCH updating only background_color to #E2E8F0 (valid bg, but 4.35:1 vs #0E7490) fails
+        bad_combo = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {"background_color": "#E2E8F0"},
+            format="json",
+        )
+        self.assertEqual(bad_combo.status_code, 400)
+        self.assertIn("primary_color", bad_combo.data)
+
+    def test_auto_season_enabled_resolves_effective_season_from_month(self):
+        month_expectations = [
+            (1, "winter"),
+            (2, "winter"),
+            (3, "spring"),
+            (5, "spring"),
+            (6, "summer"),
+            (8, "summer"),
+            (9, "autumn"),
+            (11, "autumn"),
+            (12, "winter"),
+        ]
+        for month, expected in month_expectations:
+            self.assertEqual(
+                resolve_effective_season("default", True, dt=datetime(2026, month, 15)),
+                expected,
+            )
+
+        # Enable auto_season_enabled via API and verify effective_season tracks current month even when cached
+        res = self.admin_client.patch(
+            "/api/admin/appearance/",
+            {"season_theme": "default", "auto_season_enabled": True},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.data["auto_season_enabled"])
+
+        with patch("users.theme_utils.timezone.localtime", return_value=datetime(2026, 10, 5)):
+            pub_oct = self.anon_client.get("/api/system/public-config/")
+            self.assertEqual(pub_oct.data["appearance"]["effective_season"], "autumn")
+
+        with patch("users.theme_utils.timezone.localtime", return_value=datetime(2026, 1, 20)):
+            pub_jan = self.anon_client.get("/api/system/public-config/")
+            self.assertEqual(pub_jan.data["appearance"]["effective_season"], "winter")
+
+    def test_model_save_normalizes_colors_and_invalid_season_theme(self):
+        cfg = AppSystemConfig.objects.create(
+            key="default",
+            primary_color=" #0f766e ",
+            background_color=" #fff5f7 ",
+            season_theme="invalid_season",
+        )
+        self.assertEqual(cfg.primary_color, "#0F766E")
+        self.assertEqual(cfg.background_color, "#FFF5F7")
+        self.assertEqual(cfg.season_theme, "default")
 
