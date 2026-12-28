@@ -68,7 +68,7 @@ function ClassroomsSkeleton() {
 export default function ClassroomsPage() {
   const { t } = useTranslation(['classrooms', 'common', 'auth']);
   const { user, isGuest, hasPermission, openAuthModal } = useAuth();
-  const toast = useToast();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const canCreate = Boolean(
@@ -173,10 +173,10 @@ export default function ClassroomsPage() {
       clearFormDraft(DRAFT_CREATE_KEY);
       setForm(INITIAL_FORM);
       setIsCreateOpen(false);
-      toast.success(t('classrooms:messages.created'));
+      showToast(t('classrooms:messages.created'), 'success');
       navigate(`/classrooms/${created.id}`);
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -188,12 +188,12 @@ export default function ClassroomsPage() {
     setSubmitting(true);
     try {
       const res = await joinClassroomByCode(joinCode.trim());
-      toast.success(res.detail);
+      showToast(res.detail, 'success');
       setJoinCode('');
       setIsJoinOpen(false);
       await loadClassrooms();
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -205,6 +205,8 @@ export default function ClassroomsPage() {
     clear: t('classrooms:dateTimePicker.clear'),
     done: t('classrooms:dateTimePicker.done'),
     time: t('classrooms:dateTimePicker.time'),
+    hourLabel: t('classrooms:dateTimePicker.hourLabel'),
+    minuteLabel: t('classrooms:dateTimePicker.minuteLabel'),
     prevMonth: t('classrooms:dateTimePicker.prevMonth'),
     nextMonth: t('classrooms:dateTimePicker.nextMonth'),
     close: t('classrooms:dateTimePicker.close'),
@@ -508,9 +510,9 @@ export default function ClassroomsPage() {
           </div>
 
           <Checkbox
-            checked={form.require_approval}
-            onChange={(checked) =>
-              setForm((p) => ({ ...p, require_approval: checked }))
+            checked={Boolean(form.require_approval)}
+            onChange={(e) =>
+              setForm((p) => ({ ...p, require_approval: e.target.checked }))
             }
             label={t('classrooms:fields.requireApproval')}
           />

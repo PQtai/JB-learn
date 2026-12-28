@@ -15,7 +15,7 @@ export default function JoinClassroomPage() {
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [targetClassroomId, setTargetClassroomId] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState(() => Boolean(!isGuest && inviteCode));
 
   useEffect(() => {
     document.title = `${t('classrooms:actions.join')} — ${t('common:app.name')}`;

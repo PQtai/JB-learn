@@ -51,6 +51,8 @@
     "pending": "Pending",
     "courses": "Courses",
     "videos": "Videos",
+    "cards": "cards",
+    "segments": "segments",
     "uses": "Uses"
   },
   "table": {
@@ -70,6 +72,7 @@
     "guestTitle": "Sign in to access classrooms",
     "guestDescription": "Private classroom materials are only visible to signed-in members.",
     "noContent": "No materials attached to this classroom yet.",
+    "allAttached": "All available materials are already attached.",
     "noMembers": "No students yet.",
     "pendingNotice": "Your request to join this classroom is waiting for teacher approval."
   },
@@ -91,6 +94,8 @@
     "clear": "Clear",
     "done": "Done",
     "time": "Time",
+    "hourLabel": "Hour",
+    "minuteLabel": "Minute",
     "prevMonth": "Previous month",
     "nextMonth": "Next month",
     "close": "Close",

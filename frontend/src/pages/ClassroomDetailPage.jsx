@@ -51,7 +51,7 @@ function toLocalInputValue(isoString) {
 export default function ClassroomDetailPage() {
   const { classroomId } = useParams();
   const { t } = useTranslation(['classrooms', 'common']);
-  const toast = useToast();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const [classroom, setClassroom] = useState(null);
@@ -74,6 +74,9 @@ export default function ClassroomDetailPage() {
 
   const [attachMode, setAttachMode] = useState(null); // 'course' | 'video' | null
   const [availableItems, setAvailableItems] = useState([]);
+  const [loadingAttach, setLoadingAttach] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const applyClassroomData = useCallback(async (cls) => {
     setClassroom(cls);
@@ -112,6 +115,12 @@ export default function ClassroomDetailPage() {
       setLoading(false);
     }
   }, [classroomId, applyClassroomData]);
+
+  useEffect(() => {
+    document.title = classroom?.name
+      ? `${classroom.name} — ${t('common:app.name')}`
+      : `${t('classrooms:title')} — ${t('common:app.name')}`;
+  }, [classroom?.name, t]);
 
   useEffect(() => {
     let active = true;
@@ -161,29 +170,29 @@ export default function ClassroomDetailPage() {
   const copyText = async (text, msg) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(msg);
+      showToast(msg, 'success');
     } catch {
-      toast.error(t('common:actions.retry'));
+      showToast(t('common:actions.retry'), 'error');
     }
   };
 
   const handleApprove = async (memberId) => {
     try {
       await updateClassroomMember(classroomId, memberId, { status: 'active' });
-      toast.success(t('classrooms:messages.memberApproved'));
+      showToast(t('classrooms:messages.memberApproved'), 'success');
       await loadAll();
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const handleRemove = async (memberId) => {
     try {
       await removeClassroomMember(classroomId, memberId);
-      toast.success(t('classrooms:messages.memberRemoved'));
+      showToast(t('classrooms:messages.memberRemoved'), 'success');
       await loadAll();
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     }
   };
 
@@ -200,14 +209,15 @@ export default function ClassroomDetailPage() {
             }
           : prev
       );
-      toast.success(t('classrooms:messages.codeRegenerated'));
+      showToast(t('classrooms:messages.codeRegenerated'), 'success');
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    if (!settingsForm.name.trim()) return;
     setSaving(true);
     try {
       const updated = await updateClassroom(classroomId, {
@@ -223,27 +233,40 @@ export default function ClassroomDetailPage() {
           : null,
       });
       setClassroom(updated);
-      toast.success(t('classrooms:messages.updated'));
+      setSettingsForm({
+        name: updated.name || '',
+        description: updated.description || '',
+        invite_enabled: Boolean(updated.invite_enabled),
+        require_approval: Boolean(updated.require_approval),
+        invite_max_uses: updated.invite_max_uses != null ? String(updated.invite_max_uses) : '',
+        invite_expires_at: toLocalInputValue(updated.invite_expires_at),
+      });
+      showToast(t('classrooms:messages.updated'), 'success');
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteClassroom = async () => {
-    if (!window.confirm(t('classrooms:messages.confirmDelete'))) return;
+    setDeleting(true);
     try {
       await deleteClassroom(classroomId);
-      toast.success(t('classrooms:messages.deleted'));
+      setIsDeleteOpen(false);
+      showToast(t('classrooms:messages.deleted'), 'success');
       navigate('/classrooms');
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
   const openAttachModal = async (mode) => {
     setAttachMode(mode);
+    setAvailableItems([]);
+    setLoadingAttach(true);
     try {
       if (mode === 'course') {
         const list = await fetchCourses();
@@ -263,7 +286,9 @@ export default function ClassroomDetailPage() {
         );
       }
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
+    } finally {
+      setLoadingAttach(false);
     }
   };
 
@@ -272,11 +297,11 @@ export default function ClassroomDetailPage() {
       const payload =
         attachMode === 'course' ? { course_id: itemId } : { video_id: itemId };
       await attachClassroomContent(classroomId, payload);
-      toast.success(t('classrooms:messages.contentUpdated'));
+      showToast(t('classrooms:messages.contentUpdated'), 'success');
       setAttachMode(null);
       await loadAll();
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     }
   };
 
@@ -285,17 +310,17 @@ export default function ClassroomDetailPage() {
       const payload =
         mode === 'course' ? { course_id: itemId } : { video_id: itemId };
       await detachClassroomContent(classroomId, payload);
-      toast.success(t('classrooms:messages.contentUpdated'));
+      showToast(t('classrooms:messages.contentUpdated'), 'success');
       await loadAll();
     } catch (err) {
-      toast.error(err.message);
+      showToast(err.message, 'error');
     }
   };
 
   const memberColumns = [
     {
       key: 'username',
-      label: t('classrooms:table.student'),
+      header: t('classrooms:table.student'),
       render: (row) => (
         <div className="min-w-0">
           <div className="text-sm font-medium text-slate-900 truncate">
@@ -307,7 +332,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'status',
-      label: t('classrooms:table.status'),
+      header: t('classrooms:table.status'),
       render: (row) => (
         <Badge
           variant={
@@ -324,7 +349,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'cards',
-      label: t('classrooms:table.cardsProgress'),
+      header: t('classrooms:table.cardsProgress'),
       align: 'right',
       render: (row) => {
         const p = progressByUserId[row.user];
@@ -338,7 +363,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'completion',
-      label: t('classrooms:table.completion'),
+      header: t('classrooms:table.completion'),
       render: (row) => {
         const p = progressByUserId[row.user];
         if (!p) return <span className="text-xs text-slate-400">—</span>;
@@ -354,7 +379,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'videos',
-      label: t('classrooms:table.videos'),
+      header: t('classrooms:table.videos'),
       align: 'right',
       render: (row) => {
         const p = progressByUserId[row.user];
@@ -368,7 +393,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'lastActive',
-      label: t('classrooms:table.lastActive'),
+      header: t('classrooms:table.lastActive'),
       render: (row) => {
         const p = progressByUserId[row.user];
   return (
@@ -382,7 +407,7 @@ export default function ClassroomDetailPage() {
     },
     {
       key: 'actions',
-      label: t('classrooms:table.actions'),
+      header: t('classrooms:table.actions'),
       align: 'right',
       render: (row) =>
         row.user === classroom?.teacher ? null : (
@@ -416,6 +441,8 @@ export default function ClassroomDetailPage() {
     clear: t('classrooms:dateTimePicker.clear'),
     done: t('classrooms:dateTimePicker.done'),
     time: t('classrooms:dateTimePicker.time'),
+    hourLabel: t('classrooms:dateTimePicker.hourLabel'),
+    minuteLabel: t('classrooms:dateTimePicker.minuteLabel'),
     prevMonth: t('classrooms:dateTimePicker.prevMonth'),
     nextMonth: t('classrooms:dateTimePicker.nextMonth'),
     close: t('classrooms:dateTimePicker.close'),
@@ -541,7 +568,7 @@ export default function ClassroomDetailPage() {
                           <Badge variant="default">{course.level}</Badge>
                         </div>
                         <p className="text-xs text-slate-500 tabular-nums">
-                          {course.card_count ?? 0} {t('classrooms:stats.courses')}
+                          {course.card_count ?? 0} {t('classrooms:stats.cards')}
                         </p>
                       </div>
                       <div className="flex items-center justify-between gap-2">
@@ -577,7 +604,7 @@ export default function ClassroomDetailPage() {
                           <Badge variant="default">{video.level}</Badge>
                         </div>
                         <p className="text-xs text-slate-500 tabular-nums">
-                          {video.total_segments ?? 0} {t('classrooms:table.videos')}
+                          {video.total_segments ?? 0} {t('classrooms:stats.segments')}
                         </p>
                       </div>
                       <div className="flex items-center justify-between gap-2">
@@ -672,7 +699,7 @@ export default function ClassroomDetailPage() {
           )}
 
           {activeTab === 'settings' && classroom.is_manager && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               <Card className="p-4 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm sm:text-base font-semibold text-slate-900">
@@ -697,8 +724,8 @@ export default function ClassroomDetailPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 bg-slate-50 border border-slate-200 rounded-control px-3.5 py-2 text-sm font-semibold tracking-widest text-slate-900 tabular-nums">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex-1 min-w-[140px] bg-slate-50 border border-slate-200 rounded-control px-3.5 py-2 text-sm font-semibold tracking-widest text-slate-900 tabular-nums">
                     {classroom.invite_code}
                   </div>
                   <Button
@@ -814,20 +841,20 @@ export default function ClassroomDetailPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="flex flex-col gap-2.5">
                     <Checkbox
-                      checked={settingsForm.invite_enabled}
-                      onChange={(checked) =>
-                        setSettingsForm((p) => ({ ...p, invite_enabled: checked }))
+                      checked={Boolean(settingsForm.invite_enabled)}
+                      onChange={(e) =>
+                        setSettingsForm((p) => ({ ...p, invite_enabled: e.target.checked }))
                       }
                       label={t('classrooms:fields.inviteEnabled')}
                     />
                     <Checkbox
-                      checked={settingsForm.require_approval}
-                      onChange={(checked) =>
+                      checked={Boolean(settingsForm.require_approval)}
+                      onChange={(e) =>
                         setSettingsForm((p) => ({
                           ...p,
-                          require_approval: checked,
+                          require_approval: e.target.checked,
                         }))
                       }
                       label={t('classrooms:fields.requireApproval')}
@@ -839,7 +866,7 @@ export default function ClassroomDetailPage() {
                       type="button"
                       variant="destructive"
                       size="sm"
-                      onClick={handleDeleteClassroom}
+                      onClick={() => setIsDeleteOpen(true)}
                     >
                       <TrashIcon className="w-4 h-4" aria-hidden="true" />
                       {t('classrooms:actions.deleteClass')}
@@ -874,10 +901,16 @@ export default function ClassroomDetailPage() {
         maxWidthClass="max-w-lg"
         responsiveBottomSheet
       >
-        {availableItems.length === 0 ? (
-          <EmptyState title={t('classrooms:empty.noContent')} />
+        {loadingAttach ? (
+          <div className="py-6 space-y-2.5 animate-pulse">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-10 bg-slate-100 rounded-control" />
+            ))}
+          </div>
+        ) : availableItems.length === 0 ? (
+          <EmptyState title={t('classrooms:empty.allAttached')} />
         ) : (
-          <div className="divide-y divide-slate-200 max-h-80 overflow-y-auto">
+          <div className="divide-y divide-slate-200 max-h-96 overflow-y-auto pr-1 pb-2">
             {availableItems.map((item) => (
               <div
                 key={item.id}
@@ -900,6 +933,43 @@ export default function ClassroomDetailPage() {
             ))}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        isOpen={isDeleteOpen}
+        onClose={() => !deleting && setIsDeleteOpen(false)}
+        title={t('classrooms:actions.deleteClass')}
+        closeAriaLabel={t('common:actions.closeDialog')}
+        maxWidthClass="max-w-sm"
+        responsiveBottomSheet
+        footer={
+          <div className="flex items-center justify-end gap-2 w-full">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setIsDeleteOpen(false)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={deleting}
+              onClick={handleDeleteClassroom}
+            >
+              {deleting
+                ? t('common:actions.saving')
+                : t('classrooms:actions.deleteClass')}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-sm text-slate-700 leading-relaxed">
+          {t('classrooms:messages.confirmDelete')}
+        </p>
       </Modal>
     </main>
   );
